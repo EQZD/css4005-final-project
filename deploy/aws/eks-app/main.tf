@@ -372,6 +372,24 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
         Action   = ["eks:DescribeCluster"]
         Resource = data.aws_eks_cluster.app.arn
       },
+      {
+        Sid      = "DescribeProjectClusterUpdates"
+        Effect   = "Allow"
+        Action   = ["eks:DescribeUpdate"]
+        Resource = data.aws_eks_cluster.app.arn
+      },
+      {
+        Sid      = "TemporarilyAllowGitHubRunnerToReachProjectCluster"
+        Effect   = "Allow"
+        Action   = ["eks:UpdateClusterConfig"]
+        Resource = data.aws_eks_cluster.app.arn
+        Condition = {
+          Bool = {
+            "eks:endpointPublicAccess"  = "true"
+            "eks:endpointPrivateAccess" = "true"
+          }
+        }
+      },
     ]
   })
 }

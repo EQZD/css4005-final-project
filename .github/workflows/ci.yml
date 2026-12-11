@@ -78,6 +78,10 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-and-image-scan
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: eks-deploy-${{ vars.EKS_CLUSTER_NAME }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -107,6 +111,86 @@ jobs:
         env:
           EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
         run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region eu-central-1
+      - name: Temporarily allow this runner to reach the EKS API
+        id: allow-runner
+        env:
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner_ip="$(curl --fail --silent --show-error --retry 3 https://checkip.amazonaws.com | tr -d '\r\n')"
+          runner_cidr="${runner_ip}/32"
+          python3 - "$runner_cidr" <<'PY'
+          import ipaddress, sys
+          ipaddress.ip_network(sys.argv[1], strict=True)
+          PY
+
+          current_config="$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --region eu-central-1 \
+            --query 'cluster.resourcesVpcConfig' \
+            --output json)"
+          echo "runner_cidr=$runner_cidr" >> "$GITHUB_OUTPUT"
+          printf '%s' "$current_config" > "$RUNNER_TEMP/eks-current-vpc-config.json"
+          python3 - "$RUNNER_TEMP/eks-current-vpc-config.json" "$runner_cidr" "$RUNNER_TEMP/eks-vpc-config.json" "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, sys
+          config_path, runner_cidr, output_path, github_output = sys.argv[1:]
+          config = json.loads(pathlib.Path(config_path).read_text())
+          cidrs = config.get("publicAccessCidrs") or []
+          if runner_cidr in cidrs:
+              added = False
+          else:
+              cidrs.append(runner_cidr)
+              added = True
+          pathlib.Path(output_path).write_text(json.dumps({
+              "endpointPublicAccess": config["endpointPublicAccess"],
+              "endpointPrivateAccess": config["endpointPrivateAccess"],
+              "publicAccessCidrs": cidrs,
+          }))
+          with open(github_output, "a", encoding="utf-8") as output:
+              output.write(f"runner_cidr_added={str(added).lower()}\n")
+          PY
+
+          if [[ "$(grep '^runner_cidr_added=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2)" == "true" ]]; then
+            update_id="$(aws eks update-cluster-config \
+              --name "$EKS_CLUSTER_NAME" \
+              --region eu-central-1 \
+              --resources-vpc-config "file://$RUNNER_TEMP/eks-vpc-config.json" \
+              --query 'update.id' \
+              --output text)"
+            echo "Waiting for EKS endpoint allowlist update $update_id"
+            deadline=$((SECONDS + 900))
+            while (( SECONDS < deadline )); do
+              status="$(aws eks describe-update \
+                --name "$EKS_CLUSTER_NAME" \
+                --region eu-central-1 \
+                --update-id "$update_id" \
+                --query 'update.status' \
+                --output text)"
+              echo "EKS endpoint update status: $status"
+              case "$status" in
+                Successful) break ;;
+                Failed|Cancelled) echo "EKS endpoint update ended with $status" >&2; exit 1 ;;
+              esac
+              sleep 15
+            done
+            if [[ "$status" != "Successful" ]]; then
+              echo 'Timed out waiting for EKS endpoint allowlist update.' >&2
+              exit 1
+            fi
+          fi
+
+          for attempt in $(seq 1 12); do
+            if kubectl --request-timeout=10s get --raw=/readyz >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "$attempt" == 12 ]]; then
+              echo 'EKS API allowlist updated, but kubectl cannot reach the API after retries.' >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "EKS API access opened for this runner only: $runner_cidr"
       - name: Render application configuration and run schema migrations
         env:
           ECR_REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
@@ -173,6 +257,83 @@ jobs:
           print(manifest, end="")
           PY
           kubectl -n internship-offers rollout status deployment/internship-offers --timeout=300s
+      - name: Remove this runner from the EKS API allowlist
+        if: ${{ always() && steps.allow-runner.outputs.runner_cidr_added == 'true' }}
+        env:
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+          RUNNER_CIDR: ${{ steps.allow-runner.outputs.runner_cidr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          while (( SECONDS < deadline )); do
+            cluster_status="$(aws eks describe-cluster \
+              --name "$EKS_CLUSTER_NAME" \
+              --region eu-central-1 \
+              --query 'cluster.status' \
+              --output text)"
+            echo "EKS cluster status before allowlist cleanup: $cluster_status"
+            if [[ "$cluster_status" == "ACTIVE" ]]; then break; fi
+            if [[ "$cluster_status" == "DELETING" || "$cluster_status" == "FAILED" ]]; then
+              echo "Cannot safely clean the runner CIDR while cluster is $cluster_status." >&2
+              exit 1
+            fi
+            sleep 15
+          done
+          if [[ "$cluster_status" != "ACTIVE" ]]; then
+            echo 'Timed out waiting for EKS to become ACTIVE before CIDR cleanup.' >&2
+            exit 1
+          fi
+          current_config="$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --region eu-central-1 \
+            --query 'cluster.resourcesVpcConfig' \
+            --output json)"
+          printf '%s' "$current_config" > "$RUNNER_TEMP/eks-current-vpc-config.json"
+          python3 - "$RUNNER_TEMP/eks-current-vpc-config.json" "$RUNNER_CIDR" "$RUNNER_TEMP/eks-vpc-config.json" "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, sys
+          config_path, runner_cidr, output_path, github_output = sys.argv[1:]
+          config = json.loads(pathlib.Path(config_path).read_text())
+          cidrs = [cidr for cidr in config.get("publicAccessCidrs", []) if cidr != runner_cidr]
+          removed = len(cidrs) != len(config.get("publicAccessCidrs", []))
+          if not cidrs:
+              raise SystemExit("Refusing to remove the last EKS public API CIDR.")
+          pathlib.Path(output_path).write_text(json.dumps({
+              "endpointPublicAccess": config["endpointPublicAccess"],
+              "endpointPrivateAccess": config["endpointPrivateAccess"],
+              "publicAccessCidrs": cidrs,
+          }))
+          with open(github_output, "a", encoding="utf-8") as output:
+              output.write(f"runner_cidr_removed={str(removed).lower()}\n")
+          PY
+          if [[ "$(grep '^runner_cidr_removed=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2)" != "true" ]]; then
+            echo "Runner CIDR $RUNNER_CIDR is already absent; nothing to clean up."
+            exit 0
+          fi
+          update_id="$(aws eks update-cluster-config \
+            --name "$EKS_CLUSTER_NAME" \
+            --region eu-central-1 \
+            --resources-vpc-config "file://$RUNNER_TEMP/eks-vpc-config.json" \
+            --query 'update.id' \
+            --output text)"
+          echo "Removing temporary runner CIDR; update $update_id"
+          deadline=$((SECONDS + 900))
+          while (( SECONDS < deadline )); do
+            status="$(aws eks describe-update \
+              --name "$EKS_CLUSTER_NAME" \
+              --region eu-central-1 \
+              --update-id "$update_id" \
+              --query 'update.status' \
+              --output text)"
+            echo "EKS endpoint cleanup status: $status"
+            case "$status" in
+              Successful) exit 0 ;;
+              Failed|Cancelled) echo "EKS endpoint cleanup ended with $status" >&2; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo 'Timed out waiting for EKS endpoint cleanup; remove the runner CIDR manually.' >&2
+          exit 1
 
   rollback:
     if: github.event_name == 'workflow_dispatch'

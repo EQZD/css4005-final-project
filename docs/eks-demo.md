@@ -114,6 +114,23 @@ the `internship-offers` namespace. Pushes to `main` run lint/tests,
 secret/dependency/IaC/image scans, immutable ECR publish, schema migration, app
 apply and rollout wait. Workflow dispatch runs the rollback job.
 
+The deploy job configures `kubectl`, then adds only that GitHub-hosted runner's
+detected outbound IPv4 `/32` to the EKS public API allowlist. It waits for the
+EKS update, deploys, and removes only that temporary CIDR in an `always()`
+cleanup step, preserving other currently configured CIDRs. The GitHub deploy
+role therefore has `eks:UpdateClusterConfig` on this cluster, conditioned on
+public and private API access remaining enabled, plus `eks:DescribeUpdate`.
+Concurrent deploy jobs for this cluster are serialized. If a runner is
+forcibly terminated before cleanup, inspect the allowlist from the operator's
+AWS CLI session and remove any stale runner `/32` while preserving the
+operator CIDR:
+
+```powershell
+aws eks describe-cluster --name ci-akim-eks --region eu-central-1 --profile terraform --query 'cluster.resourcesVpcConfig.publicAccessCidrs' --output table
+```
+
+Do not widen the endpoint to `0.0.0.0/0` to fix CI connectivity.
+
 ## Verification
 
 ```powershell
