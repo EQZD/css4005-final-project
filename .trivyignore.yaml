@@ -1,0 +1,10 @@
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - deploy/aws/terraform/main.tf
+    expired_at: 2027-12-11
+    statement: >-
+      The NAT instance must forward private-subnet egress. App and database
+      instances require outbound HTTPS through NAT for AWS APIs, S3 backups,
+      SSM, external APIs, and package repositories. Inbound database access
+      remains restricted by security-group rules.

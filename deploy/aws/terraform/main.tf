@@ -217,9 +217,6 @@ resource "aws_vpc_security_group_ingress_rule" "lb_https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-#trivy:ignore:AVD-AWS-0104:exp:2027-12-11
-# NAT must forward private-subnet traffic to arbitrary public destinations. Its
-# egress is intentionally unrestricted for that routing function.
 resource "aws_security_group" "nat" {
   name        = "${var.project_name}-nat-sg"
   description = "Allow NAT traffic from private subnets"
@@ -279,9 +276,6 @@ resource "aws_security_group" "nat" {
 # resources below; inline ingress is an authoritative set and would revoke the
 # separately managed NAT proxy rule. Existing self ingress is therefore left
 # in place while NAT/ALB ingress remains explicitly Terraform-managed.
-#trivy:ignore:AVD-AWS-0104:exp:2027-12-11
-# Application nodes need HTTPS to external APIs, package registries, and AWS
-# public endpoints through the existing NAT instance.
 resource "aws_security_group" "app" {
   name        = "${var.project_name}-app-sg"
   description = "Allow application traffic only from load balancer"
@@ -354,9 +348,6 @@ resource "aws_vpc_security_group_ingress_rule" "app_from_nat_proxy" {
   ip_protocol                  = "tcp"
 }
 
-#trivy:ignore:AVD-AWS-0104:exp:2027-12-11
-# Database nodes use HTTPS through NAT for Secrets Manager, S3 backups/WAL,
-# SSM, and OS package repositories; inbound PostgreSQL remains SG-restricted.
 resource "aws_security_group" "db" {
   name        = "${var.project_name}-db-sg"
   description = "Allow PostgreSQL only from application tier"
