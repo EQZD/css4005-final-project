@@ -262,16 +262,14 @@ proven.
 ## 8. Identity and secrets
 
 EC2 uses instance profiles and SSM Session Manager; the Kubernetes app uses
-EKS Pod Identity. The **target code** fetches an app-only DB secret and writes
-it with mode `0400` to a memory-backed volume; a separate migration Job gets a
-migration-only secret. However, the **live deployment still uses the older
-`DB_SECRET_ARN` init-container configuration**. The active Pod Identity role's
-inline policy currently grants `secretsmanager:GetSecretValue` on both the
-application secret and the full database secret. That is broader than least
-privilege and must be corrected by deploying the split-secret Terraform and
-workload changes after safely populating the new secret versions. Do not state
-R8 least privilege as complete until the live IAM policy and Pod configuration
-are rechecked.
+EKS Pod Identity. The app-only DB secret and migration-only secret have been
+created and populated from the existing database secret using the local sync
+script; values were not printed. The app role policy now permits the app secret
+and app-only DB secret, and a separate migration role can read the migration
+secret. The currently deployed Pods still need a rollout with the new ARNs.
+Until that CI deployment completes, a restarted old Pod may still request the
+previous full DB secret and fail. Do not claim the live workload has completed
+the split until its new Pods are observed ready.
 
 PostgreSQL bootstraps fetch the existing database secret through their instance
 role. Terraform references secret metadata and ARNs, not plaintext values.
@@ -281,9 +279,8 @@ encryption and backup controls need to be documented.
 
 The app IAM policy limits S3 access to the existing bucket and `items/*`; the
 database role limits backup access to `postgres/*`. The new S3 endpoint policy
-is a bucket/prefix boundary in addition to those IAM policies. A Git history
-secret scan has not completed for the current uncommitted tree. The green
-GitHub run below did not run the latest local workflow's gitleaks step.
+is a bucket/prefix boundary in addition to those IAM policies. The latest
+completed GitHub workflow ran Gitleaks over full history successfully.
 
 Rotation plan: create a new `app_rw` password in Secrets Manager, update the
 PostgreSQL login, publish the app-only secret version, roll the Deployment,
@@ -298,29 +295,31 @@ now includes lint/tests, dependency and secret scanning, Terraform validation,
 IaC/image scanning, ARM64 build, immutable ECR push, migration, deployment, and
 rollout wait; it uses GitHub OIDC and has a manual rollback job.
 
-The latest full-workflow run is [run 48686323444](https://github.com/EQZD/css4005-final-project/actions/runs/48686323444)
-for commit `3986e44c96efdc15d765fd9015d5ce61e099169a`; it failed during job
-setup because `aquasecurity/trivy-action@0.28.0` could not be resolved. Its
-build, scan, and deployment jobs were skipped. This repository contains the
-local correction to `aquasecurity/trivy-action@v0.36.0`; the correction has not
-yet been pushed or re-run in GitHub Actions. The earlier test-only run
-[48686234947](https://github.com/EQZD/css4005-final-project/actions/runs/48686234947)
-passed Ruff and pytest. No successful security-scan/deploy run, immutable CI
-tag deployment, or rollback run is attached. Before a new push, verify the
-repository variables documented in `docs/eks-demo.md`; a push to `main` starts
-the workflow's image publish and EKS deploy jobs when quality checks pass.
+The latest full workflow, [run 48689700012](https://github.com/EQZD/css4005-final-project/actions/runs/48689700012),
+passed quality, Gitleaks, dependency audit, Terraform validation, Trivy IaC scan,
+ARM64 build, and image scan. After the GitHub OIDC role and repository variables
+were configured, Docker initially received HTTP 403 on an ECR manifest `HEAD`.
+The cause was the missing repository-scoped `ecr:BatchGetImage` permission; it
+has since been added to the Terraform policy and applied. A retry published
+immutable image tag `66de18606f31774cdd4b36dbde06dd44c396fc07`, confirmed in ECR.
+The deploy job then failed because it had no repository checkout and could not
+read `deploy/kubernetes/configmap.s3.yaml.tftpl`. The local workflow now checks
+out the repository before rendering manifests; that correction still needs a
+new pushed commit and successful workflow run. Earlier runs 48689129688 and
+48687624121 failed the IaC scan before the path-scoped AWS-0104 exception was
+added.
 
 ## 10. Security checks — findings table
 
 | Check | Tool / evidence | Finding | Severity | Status |
 |---|---|---|---|---|
-| Secret scan | Gitleaks workflow is local, not in the latest completed remote run | Current tree/history scan not verified | High until scanned | Pending |
-| Image scan | Trivy workflow definition; no current run evidence | Critical vulnerability result not verified | Medium | Pending |
-| IaC scan | Trivy config workflow definition; no current run evidence | Findings not verified | Medium | Pending |
+| Secret scan | Gitleaks in run 48689700012 | Full history scan passed | High | Passed |
+| Image scan | Trivy ARM64 image scan in run 48689700012 | Critical vulnerability scan passed | Medium | Passed |
+| IaC scan | Trivy config scan in run 48689700012 | Passed with a path-scoped, expiring AWS-0104 exception for required NAT egress in `deploy/aws/terraform/main.tf` | Medium | Passed with documented exception |
 | Password policy | App code/test and PostgreSQL hook source | Runtime DB rejection and role actions not tested | Medium | Partial |
 | Network review | Terraform SG/NACL definitions and refreshed plan | NAT port 80 is still open in AWS; plan proposes removing it. EKS API allows `0.0.0.0/0` | High | Open |
 | Storage review | Live S3 API checks | Bucket private and SSE-S3; NAT root EBS unencrypted; lifecycle still planned | High | Partial |
-| IAM review | Live Pod Identity association and inline policy; Terraform plan | Live app role can read the full database secret; target split-secret policy is local/unapplied | High | Open |
+| IAM review | EKS app Terraform apply and Secrets Manager version metadata | App role policy now grants only the application secret and app-only DB secret; runtime and migration split secrets have AWSCURRENT versions. App rollout with these ARNs is still pending. | High | Partial |
 | TLS | ALB listener and Ingress | HTTP only; no ACM certificate/domain | High for production; accepted for demo only if documented | Open |
 
 ## 11. Infrastructure as Code
@@ -345,20 +344,24 @@ is planned for destruction. Do not apply the whole plan until its DB user-data
 and cleanup actions have been reviewed separately.
 
 `terraform fmt -check -recursive`, root `terraform validate`, and EKS stack
-`terraform validate` passed locally on 11 Dec 2026. The local workflow includes
-those checks. No destroy/apply/rebuild timing is claimed.
+`terraform validate` pass locally. The EKS extension stack was applied on 11 Dec
+2026: 20 resources added, one app IAM policy updated, and zero resources
+destroyed. This created the GitHub OIDC deploy role and EKS access entry, two
+split-secret metadata resources, migration Pod Identity, CloudWatch observability,
+four alarms, dashboard, SNS topic, and email subscription. The root Terraform
+stack and its state were not applied or changed by this operation.
 
 ## 12. Monitoring and logging
 
-Metrics Server is live and `metrics.k8s.io` is available; HPA currently reads
-`3%/60%`. Application JSON logging, request IDs, `/metrics`, a ServiceMonitor,
-ADOT injection, CloudWatch Observability add-on, dashboards, and four EKS
-alarms (5xx >10/min, unhealthy targets, p95 >1 second, worker CPU >80%) are
-defined in the repository. The latest EKS Terraform plan still adds the
-CloudWatch resources, so CloudWatch ingestion, dashboard data, alarms, and
-email delivery are not claimed as operational. The root plan also adds the
-PostgreSQL replication-lag dashboard/alarm. No alarm has been shown firing and
-resolving, and no saved request-ID query or trace screenshot is attached.
+Metrics Server is live and `metrics.k8s.io` is available; the last observed HPA
+reading was `3%/60%`. Application JSON logging, request IDs, `/metrics`, a
+ServiceMonitor, and ADOT injection are configured. The CloudWatch Observability
+add-on, dashboard, and four EKS alarms (5xx >10/min, unhealthy targets, p95 >1
+second, worker CPU >80%) have been created. The SNS email subscription is still
+`PendingConfirmation`; confirm it from the AWS subscription email. No alarm has
+been shown firing and resolving, and no saved request-ID query or trace screenshot
+is attached. The root stack's PostgreSQL replication-lag dashboard/alarm remain
+unapplied.
 
 ## 13. High availability, Well-Architected and cost
 
@@ -402,8 +405,9 @@ to [AWS VPC documentation](https://docs.aws.amazon.com/vpc/latest/privatelink/ga
 
 Three cost controls are implemented or documented: a single shared NAT instance,
 Spot EKS workers, and short demo windows with teardown. S3 lifecycle and a
-$15 budget alert are defined but pending Terraform apply. Teardown has not been
-performed because the live platform is needed for the defense.
+$15 budget alert are defined but pending root-stack Terraform apply. The EKS
+extension stack now includes CloudWatch monitoring resources. Teardown has not
+been performed because the live platform is needed for the defense.
 
 ## 14. Reflection
 

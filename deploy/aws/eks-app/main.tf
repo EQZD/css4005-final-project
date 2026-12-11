@@ -356,6 +356,7 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
         Sid    = "PushOnlyProjectImage"
         Effect = "Allow"
         Action = [
+          "ecr:BatchGetImage",
           "ecr:BatchCheckLayerAvailability",
           "ecr:CompleteLayerUpload",
           "ecr:DescribeImages",

@@ -28,7 +28,8 @@ if ($password.Length -lt 15) { throw 'The app_rw_password field is missing or sh
 $adminPassword = [string]$source.admin_password
 if ($adminPassword.Length -lt 15) { throw 'The admin_password field is missing or shorter than 15 characters.' }
 
-$tempDir = Join-Path $env:TEMP ("css4005-secret-sync-" + [guid]::NewGuid().ToString('N'))
+$tempRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+$tempDir = Join-Path $tempRoot ("css4005-secret-sync-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempDir | Out-Null
 try {
     $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
