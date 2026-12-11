@@ -172,8 +172,6 @@ jobs:
               raise SystemExit("Unrendered Deployment placeholder")
           print(manifest, end="")
           PY
-          kubectl -n internship-offers wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=180s
-          kubectl -n internship-offers apply -f deploy/kubernetes/servicemonitor.yaml
           kubectl -n internship-offers rollout status deployment/internship-offers --timeout=300s
 
   rollback:

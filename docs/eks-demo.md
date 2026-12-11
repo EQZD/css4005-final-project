@@ -85,9 +85,10 @@ The script uses only the `ci-akim-eks` context. It verifies the application,
 app-only database, and migration-only database Secrets Manager objects have an
 `AWSCURRENT` version without reading their values. It then applies Namespace,
 rendered bucket ConfigMap, Auto Mode Ingress classes, a one-shot admin migration
-Job, the app manifests with ADOT Python tracing annotation, and CloudWatch
-ServiceMonitor. It waits for the
-Deployment rollout and reports the ALB hostname. It does not configure TLS.
+Job, and the app manifests with ADOT Python tracing annotation. It waits for the
+Deployment rollout and reports the ALB hostname. The CloudWatch Observability
+add-on does not provide the Prometheus Operator ServiceMonitor CRD, so the
+deploy path does not apply `servicemonitor.yaml`. It does not configure TLS.
 
 ## GitHub Actions variables
 

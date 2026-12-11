@@ -87,9 +87,11 @@ def test_s3_health_check_uses_a_bounded_request(monkeypatch):
     from app.storage import S3Storage
 
     clients = []
+    checks = []
 
     class FakeS3Client:
         def get_bucket_location(self, **_kwargs):
+            checks.append(True)
             return {"LocationConstraint": "eu-central-1"}
 
     def fake_client(service_name, **kwargs):
@@ -101,10 +103,34 @@ def test_s3_health_check_uses_a_bounded_request(monkeypatch):
     storage = S3Storage("test-bucket")
 
     assert storage.check() is True
+    assert storage.check() is True
+    assert len(checks) == 1
     assert clients[0] is None
-    assert clients[1].connect_timeout == 2
-    assert clients[1].read_timeout == 4
+    assert clients[1].connect_timeout == 1
+    assert clients[1].read_timeout == 2
     assert clients[1].retries["total_max_attempts"] == 1
+
+
+def test_s3_health_check_does_not_queue_concurrent_probes(monkeypatch):
+    from time import monotonic
+
+    import boto3
+
+    from app.storage import S3Storage
+
+    class FakeS3Client:
+        def get_bucket_location(self, **_kwargs):
+            raise AssertionError("a concurrent probe must not start another request")
+
+    monkeypatch.setattr(boto3, "client", lambda *_args, **_kwargs: FakeS3Client())
+    storage = S3Storage("test-bucket")
+    storage._health_result = True
+    storage._health_checked_at = monotonic() - 61
+    storage._health_lock.acquire()
+    try:
+        assert storage.check() is True
+    finally:
+        storage._health_lock.release()
 
 
 def test_secret_key_required(monkeypatch):

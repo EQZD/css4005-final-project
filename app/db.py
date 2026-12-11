@@ -28,6 +28,8 @@ class Database:
         kwargs = {"pool_pre_ping": True}
         if url.startswith("sqlite"):
             kwargs = {"connect_args": {"check_same_thread": False}, "poolclass": StaticPool}
+        elif url.startswith("postgresql"):
+            kwargs["connect_args"] = {"connect_timeout": 3}
         self.engine = create_engine(url, **kwargs)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
 

@@ -69,6 +69,15 @@ The app runs with `AUTO_CREATE_SCHEMA=false` and receives only data operations.
 
 ## Deployment and application connection
 
+**Live migration connectivity correction (11 Dec 2026):** the migration Job
+reached the primary but PostgreSQL rejected `admin` from pod address
+`10.126.12.125`. The primary had `ssl=off` and no HBA entry for that role from
+the application subnets. The live HBA file now has SCRAM rules for `admin` to
+`campus` from `10.126.11.0/24` and `10.126.12.0/24`; `pg_reload_conf()` returned
+true and PostgreSQL parsed both rules without errors. The Terraform primary
+bootstrap template now contains the same restricted rules. A new CI commit is
+still needed to rerun the migration Job and verify the full rollout.
+
 **Network precondition discovered in the current M2 code/state:** the existing
 DB network ACL allows TCP/5432 and ephemeral ports only to/from `10.126.0.0/16`.
 The DB instances need HTTPS through the existing NAT for package repositories,

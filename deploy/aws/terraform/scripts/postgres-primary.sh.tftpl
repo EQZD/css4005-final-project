@@ -98,6 +98,8 @@ local all all scram-sha-256
 host replication replicator ${db_cidr_primary} scram-sha-256
 host replication replicator ${db_cidr_replica} scram-sha-256
 host replication replicator 127.0.0.1/32 scram-sha-256
+host campus admin ${app_cidr_primary} scram-sha-256
+host campus admin ${app_cidr_replica} scram-sha-256
 host campus app_rw 10.126.0.0/16 scram-sha-256
 host campus app_ro 10.126.0.0/16 scram-sha-256
 HBA

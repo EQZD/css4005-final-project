@@ -6,6 +6,8 @@ project requires. boto3 also honours AWS_ENDPOINT_URL (moto, MinIO...).
 """
 
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 
 
 class LocalStorage:
@@ -35,11 +37,14 @@ class S3Storage:
         self.health_client = boto3.client(
             "s3",
             config=Config(
-                connect_timeout=2,
-                read_timeout=4,
+                connect_timeout=1,
+                read_timeout=2,
                 retries={"total_max_attempts": 1},
             ),
         )
+        self._health_checked_at = 0.0
+        self._health_result = False
+        self._health_lock = Lock()
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
@@ -57,11 +62,29 @@ class S3Storage:
         )
 
     def check(self) -> bool:
+        now = monotonic()
+        cache_ttl = 60 if self._health_result else 5
+        if self._health_checked_at and now - self._health_checked_at < cache_ttl:
+            return self._health_result
+
+        # ALB and Kubernetes can probe simultaneously. Only one caller should
+        # make the network request; the others return the last known state
+        # instead of queuing behind a slow S3 request.
+        if not self._health_lock.acquire(blocking=False):
+            return self._health_result
         try:
-            self.health_client.get_bucket_location(Bucket=self.bucket)
-            return True
-        except Exception:
-            return False
+            now = monotonic()
+            if self._health_checked_at and now - self._health_checked_at < cache_ttl:
+                return self._health_result
+            try:
+                self.health_client.get_bucket_location(Bucket=self.bucket)
+                self._health_result = True
+            except Exception:
+                self._health_result = False
+            self._health_checked_at = monotonic()
+            return self._health_result
+        finally:
+            self._health_lock.release()
 
 
 class GCSStorage:

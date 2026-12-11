@@ -295,17 +295,19 @@ now includes lint/tests, dependency and secret scanning, Terraform validation,
 IaC/image scanning, ARM64 build, immutable ECR push, migration, deployment, and
 rollout wait; it uses GitHub OIDC and has a manual rollback job.
 
-The latest full workflow, [run 48689700012](https://github.com/EQZD/css4005-final-project/actions/runs/48689700012),
+The latest full workflow, [run 48694244026](https://github.com/EQZD/css4005-final-project/actions/runs/48694244026),
 passed quality, Gitleaks, dependency audit, Terraform validation, Trivy IaC scan,
 ARM64 build, and image scan. After the GitHub OIDC role and repository variables
 were configured, Docker initially received HTTP 403 on an ECR manifest `HEAD`.
 The cause was the missing repository-scoped `ecr:BatchGetImage` permission; it
 has since been added to the Terraform policy and applied. A retry published
 immutable image tag `66de18606f31774cdd4b36dbde06dd44c396fc07`, confirmed in ECR.
-The deploy job then failed because it had no repository checkout and could not
-read `deploy/kubernetes/configmap.s3.yaml.tftpl`. The local workflow now checks
-out the repository before rendering manifests; that correction still needs a
-new pushed commit and successful workflow run. Earlier runs 48689129688 and
+The deploy job checked out the repository and applied the rendered ConfigMap,
+but the schema migration failed because the primary had no `pg_hba.conf` entry
+for `admin` from the EKS app subnets. Two SCRAM rules were added to the live
+primary and verified loaded; the Terraform bootstrap now carries the same rules.
+The migration and rollout still need a fresh pushed commit and successful run.
+Earlier runs 48689129688 and
 48687624121 failed the IaC scan before the path-scoped AWS-0104 exception was
 added.
 

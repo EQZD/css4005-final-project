@@ -111,10 +111,6 @@ Invoke-KubectlInput -Arguments 'apply -f -' -InputText $migrationManifest
 kubectl --context $context -n internship-offers wait --for=condition=complete job/internship-offers-schema-migrate --timeout=180s | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Schema migration Job did not complete; inspect its pod logs without printing secret values.' }
 Invoke-KubectlInput -Arguments 'apply -f -' -InputText $baseManifest
-kubectl --context $context wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=180s | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'CloudWatch Observability ServiceMonitor CRD is unavailable; ensure its EKS add-on is active.' }
-kubectl --context $context -n internship-offers apply -f (Join-Path $kubeRoot 'servicemonitor.yaml') | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'Could not apply the CloudWatch Prometheus ServiceMonitor.' }
 kubectl --context $context -n internship-offers rollout restart deployment/internship-offers | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Could not restart the application to reload ConfigMap values.' }
 

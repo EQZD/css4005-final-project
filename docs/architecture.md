@@ -46,10 +46,11 @@ the database endpoint must be updated after promotion.
 
 The active EKS Ingress sends HTTP to the app Service using Pod IP targets and
 checks `/readyz`. The pod annotation enables ADOT Python auto-instrumentation
-for CloudWatch Application Signals; the ServiceMonitor collects the app's
-Prometheus endpoint. The application connects to PostgreSQL Primary using the
-`app_rw` login, writes attachments to the `items/` S3 prefix using Pod Identity,
-and exports `/metrics` for the CloudWatch observability integration. The
+for CloudWatch Application Signals. The application connects to PostgreSQL
+Primary using the `app_rw` login and writes attachments to the `items/` S3 prefix
+using Pod Identity. It exposes `/metrics`; the CloudWatch Observability add-on
+does not install the Prometheus Operator ServiceMonitor CRD, so that endpoint
+is not claimed as scraped until a compatible collector configuration is added. The
 separate schema migration Job uses a migration-only secret. The PostgreSQL standby
 streams asynchronously and is promoted manually after fencing the former
 primary.

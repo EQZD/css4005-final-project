@@ -164,6 +164,8 @@ resource "aws_instance" "postgres_primary" {
     secret_arn             = local.postgres_secret_arn
     db_cidr_primary        = local.db_subnets[local.db_az_primary]
     db_cidr_replica        = local.db_subnets[local.db_az_replica]
+    app_cidr_primary       = local.app_subnets[local.db_az_primary]
+    app_cidr_replica       = local.app_subnets[local.db_az_replica]
     backup_bucket          = aws_s3_bucket.uploads.bucket
     retention_days         = var.postgres_backup_retention_days
     password_policy_source = file("${path.module}/scripts/password-policy.c")
