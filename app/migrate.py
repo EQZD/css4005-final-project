@@ -3,7 +3,7 @@
 import os
 from urllib.parse import quote
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import bindparam, create_engine, text
 
 from .db import Base
 
@@ -22,13 +22,27 @@ def main() -> None:
     app_engine = create_engine(connection_url("DB_APP_URL", "DB_APP_PASSWORD_FILE"), pool_pre_ping=True)
     try:
         Base.metadata.create_all(admin_engine)
+        managed_tables = sorted(Base.metadata.tables)
+        if not managed_tables:
+            raise RuntimeError("Application metadata contains no managed tables")
         with admin_engine.connect() as connection:
             objects = connection.execute(
                 text(
                     "SELECT c.relname, pg_get_userbyid(c.relowner), c.relkind "
                     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                    "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S')"
-                )
+                    "WHERE n.nspname = 'public' AND ("
+                    "(c.relkind IN ('r', 'p') AND c.relname IN :managed_tables) OR "
+                    "(c.relkind = 'S' AND EXISTS ("
+                    "SELECT 1 FROM pg_depend d "
+                    "JOIN pg_class parent ON parent.oid = d.refobjid "
+                    "JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace "
+                    "WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid "
+                    "AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i') "
+                    "AND parent_ns.nspname = 'public' AND parent.relname IN :managed_tables"
+                    "))"
+                    ")"
+                ).bindparams(bindparam("managed_tables", expanding=True)),
+                {"managed_tables": managed_tables},
             ).all()
 
         admin_tables = [row[0] for row in objects if row[1] == "admin" and row[2] in ("r", "p")]

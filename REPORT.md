@@ -346,7 +346,7 @@ decision and script during the defense.
 
 ## Evidence appendix - live CLI/API output and architecture diagram
 
-The cli directory preserves raw command/API text outputs. Eleven genuine user-captured terminal, AWS Console, and GitHub screenshots are included; generated terminal cards are not presented as screen captures.
+The cli directory preserves raw command/API text outputs. Thirty genuine user-captured terminal, AWS Console, and GitHub screenshots are included; generated terminal cards are not presented as screen captures. Two stale alarm screenshots and two failed/noisy IAM command captures were omitted.
 
 ### Architecture diagram
 
@@ -378,6 +378,46 @@ This illustration reflects the current observation: two app Pods on app-subnet w
 
 ![Screenshot 12: active internet-facing ALB spanning two Availability Zones](evidence/final-report/screenshots/Screenshot_12.png)
 
+### Additional captured screenshots (Figures B12-B30)
+
+![Figure B12. Screenshot 1: VPC route-table inventory. The account view also includes a default VPC route table; only rows labelled for the CSS4005 project belong to this design.](evidence/final-report/screenshots/Screenshot_1.png)
+
+![Figure B13. Screenshot 13: DB route table: both DB subnets use the NAT network interface for the default route; the route is Active.](evidence/final-report/screenshots/Screenshot_13.png)
+
+![Figure B14. Screenshot 14: DB route table subnet associations: DB subnet A (10.126.21.0/24) and DB subnet B (10.126.22.0/24).](evidence/final-report/screenshots/Screenshot_14.png)
+
+![Figure B15. Screenshot 15: App route table: the default route uses the NAT network interface and is Active.](evidence/final-report/screenshots/Screenshot_15.png)
+
+![Figure B16. Screenshot 16: App route table subnet associations: app subnet A (10.126.11.0/24) and app subnet B (10.126.12.0/24).](evidence/final-report/screenshots/Screenshot_16.png)
+
+![Figure B17. Screenshot 17: Public route table: default route to the Internet Gateway is Active.](evidence/final-report/screenshots/Screenshot_17.png)
+
+![Figure B18. Screenshot 18: Public route table subnet associations: public subnet A (10.126.1.0/24) and public subnet B (10.126.2.0/24).](evidence/final-report/screenshots/Screenshot_18.png)
+
+![Figure B19. Screenshot 21: Application Security Group inbound rules: TCP/32080 from the NAT Security Group and self-referencing traffic.](evidence/final-report/screenshots/Screenshot_21.png)
+
+![Figure B20. Screenshot 22: Application Security Group outbound rules shown in the AWS console.](evidence/final-report/screenshots/Screenshot_22.png)
+
+![Figure B21. Screenshot 23: Database Security Group outbound rules shown in the AWS console; this image is not evidence of inbound rules.](evidence/final-report/screenshots/Screenshot_23.png)
+
+![Figure B22. Screenshot 24: Database Security Group inbound rules: TCP/5432 is allowed from the application Security Group and the DB Security Group.](evidence/final-report/screenshots/Screenshot_24.png)
+
+![Figure B23. Screenshot 25: Live Deployment Pod specification uses separate app and database secret ARNs; the init container writes selected keys to in-memory files. No credential values are displayed.](evidence/final-report/screenshots/Screenshot_25.png)
+
+![Figure B24. Screenshot 28: Workstation TCP/5432 probe to the NAT public IP returned TcpTestSucceeded=False. The lower Pod probe used a placeholder hostname and failed DNS resolution, so it is not a valid test.](evidence/final-report/screenshots/Screenshot_28.png)
+
+![Figure B25. Screenshot 29: SSM session from the public-tier NAT host to the DB primary on TCP/5432 returned closed. This is the public-tier-to-private-DB denial check.](evidence/final-report/screenshots/Screenshot_29.png)
+
+![Figure B26. Screenshot 30: PostgreSQL primary archive status after a marker insert and WAL switch: archived WAL count and last archive time are visible. This does not prove replica replay, restore success, or an RPO bound.](evidence/final-report/screenshots/Screenshot_30.png)
+
+![Figure B27. Screenshot 31: AWS SNS subscription confirmation email was received. The email alone does not prove that the subscription link was confirmed; AWS still reported PendingConfirmation at the last status check.](evidence/final-report/screenshots/Screenshot_31.png)
+
+![Figure B28. Screenshot 32: CloudWatch alarm list at capture time: three ALB alarms were in OK state. No alarm transition is shown.](evidence/final-report/screenshots/Screenshot_32.png)
+
+![Figure B29. Screenshot 33: CloudWatch dashboard with ALB metrics. The CPU widget still refers to previous worker instance IDs, so those CPU series are historical and not current worker evidence.](evidence/final-report/screenshots/Screenshot_33.png)
+
+![Figure B30. Screenshot 34: CloudWatch Logs Insights request-ID query editor. The filter still contains PASTE_REQUEST_ID and has not been run; this is an incomplete query definition, not query-result evidence.](evidence/final-report/screenshots/Screenshot_34.png)
+
 ### Latest live observations
 
 - Application namespace: internship-offers; Deployment 2/2, Pods in AZ-a and AZ-b.
@@ -390,14 +430,14 @@ This illustration reflects the current observation: two app Pods on app-subnet w
 
 ### Screenshot evidence
 
-Still capture: Kubernetes nodes/pods and HPA; detailed SG rules; route tables and NACL; SSM sessions; public-tier DB port-denial test; SNS confirmation; dashboard after updating its stale CPU widget; lifecycle/DLM evidence; DB role, replication, restore and failover drills. Raw command output is in cli/.
+Captured in Figures B12-B30: route tables and subnet associations; app/DB SG rules; split-secret Pod specification; workstation and public-tier TCP/5432 denial checks; PostgreSQL WAL archive status; SNS confirmation email; CloudWatch dashboard and alarm list; request-ID query editor. Still needed: DB NACL screenshot, NAT/DB `systemctl` and `ss -tulpn`, confirmed SNS subscription, alarm transition, current-worker CPU dashboard, runnable request-ID query, lifecycle/DLM evidence, and DB role/replication/restore/failover drills. Screenshots 19-20 (old CPU alarms) and 26-27 (failed/noisy IAM command attempts) are not included as evidence. Raw command output is in cli/.
 
 ## Evidence still required before submission
 
-- **Networking/compute:** SSM session, `systemctl` and `ss -tulpn` from NAT and DB; public-tier TCP/5432 denial test. Workstation probe to NAT public IP on 5432 returned False; DB nodes have no public IP. Route/SG/DB NACL facts have been queried, but detail screenshots are still needed.
+- **Networking/compute:** SSM session, `systemctl` and `ss -tulpn` from NAT and DB; public-tier TCP/5432 denial test. Workstation probe to NAT public IP on 5432 returned False; DB nodes have no public IP. Route tables and app/DB SG details are now shown in Figures B12-B25. DB NACL screenshot and NAT/DB `systemctl`/`ss -tulpn` output are still needed.
 - **Security:** private DB subnets, no SSH, IMDSv2, encrypted DB data disks, Pod Identity, Secrets Manager, non-root Pods, and scoped S3 IAM are configured. NAT public TCP/80 is closed and EKS API CIDR is restricted. NAT root EBS remains unencrypted; HTTPS and more evidence remain outstanding.
 - **Storage:** active lifecycle policy/JSON, presigned upload/download/expiry, DLM snapshot dates/list, final Cost Explorer export.
 - **Database R7:** live role/grant denials, PostgreSQL weak-password rejection, replication lag, WAL/backup object listing, restore test and timed failover. RPO 15 min/RTO 30 min are targets, not measured results.
 - **Kubernetes/HA:** rollback, node/zone failure, load test and HPA scale-out/scale-in graphs. Pod kill/self-healing completed: 10/10 health requests returned 200; recovery to 2/2 took 76 seconds. Latest deploy succeeded; rollback job skipped.
-- **Identity/monitoring:** secret rotation, SNS email confirmation, alarm firing/resolving proof, repair the saved request-ID query filter, update the dashboard CPU widget to current workers, database replication-lag dashboard/alarm. Current application Logs group has 0 stored bytes.
+- **Identity/monitoring:** secret rotation, SNS confirmation remains pending despite receipt of the email; alarm firing/resolving proof, execution of the request-ID query, update of the dashboard CPU widget to current workers, and database replication-lag dashboard/alarm remain outstanding. Current application Logs group has 0 stored bytes.
 - **IaC/cost/submission:** root plan not applied; no destroy/apply rebuild timing, remote state lock, 24/7 Pricing Calculator estimate, final spend, budget email confirmation, teardown proof, or demo video.
