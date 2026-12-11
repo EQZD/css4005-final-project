@@ -129,6 +129,51 @@ resource "aws_route_table_association" "db" {
   route_table_id = aws_route_table.db.id
 }
 
+data "aws_partition" "current" {}
+
+# Keep application and database S3 traffic on the AWS network instead of
+# sending it through the NAT instance. The endpoint policy is a boundary for
+# the existing uploads/backup bucket; each workload's IAM policy remains the
+# authority that grants its narrower prefix-level permissions.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.app.id, aws_route_table.db.id]
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "BucketMetadataAndScopedListing"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketVersions"]
+        Resource  = aws_s3_bucket.uploads.arn
+      },
+      {
+        Sid       = "ApplicationAndDatabaseObjectPrefixes"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:GetObject", "s3:PutObject"]
+        Resource  = ["${aws_s3_bucket.uploads.arn}/items/*", "${aws_s3_bucket.uploads.arn}/postgres/*"]
+      },
+      {
+        Sid       = "EcrImageLayers"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["s3:GetObject"]
+        Resource  = ["arn:${data.aws_partition.current.partition}:s3:::prod-${data.aws_region.current.name}-starport-layer-bucket/*"]
+      }
+    ]
+  })
+
+  tags = {
+    Name    = "${var.project_name}-s3-gateway-endpoint"
+    Project = var.project_name
+  }
+}
+
 # Security groups
 resource "aws_security_group" "lb" {
   count = var.enable_alb ? 1 : 0
