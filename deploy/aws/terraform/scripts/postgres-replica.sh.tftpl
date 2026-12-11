@@ -1,0 +1,143 @@
+#!/bin/bash
+set -Eeuo pipefail
+exec > >(tee -a /var/log/m3-postgres-bootstrap.log | logger -t m3-postgres -s 2>/dev/console) 2>&1
+REGION='${region}'
+SECRET_ARN='${secret_arn}'
+PRIMARY_IP='${primary_ip}'
+PGDATA=/var/lib/pgsql/data
+
+dnf install -y postgresql15 postgresql15-server postgresql15-server-devel awscli-2 jq python3 gcc make
+dnf install -y xfsprogs
+install -d -o postgres -g postgres -m 0700 "$PGDATA" /usr/local/src
+DATA_DEVICE=''
+for attempt in $(seq 1 60); do
+  if [ -b /dev/nvme1n1 ]; then DATA_DEVICE=/dev/nvme1n1; break; fi
+  if [ -b /dev/xvdf ]; then DATA_DEVICE=/dev/xvdf; break; fi
+  sleep 2
+done
+test -n "$DATA_DEVICE" || { echo 'Attached encrypted PostgreSQL data volume was not found' >&2; exit 1; }
+if ! blkid "$DATA_DEVICE" >/dev/null 2>&1; then mkfs.xfs -f "$DATA_DEVICE"; fi
+DATA_UUID=$(blkid -s UUID -o value "$DATA_DEVICE")
+grep -q "UUID=$DATA_UUID " /etc/fstab || echo "UUID=$DATA_UUID /var/lib/pgsql/data xfs defaults,nofail 0 2" >>/etc/fstab
+mountpoint -q "$PGDATA" || mount "$PGDATA"
+chown postgres:postgres "$PGDATA"
+/usr/bin/postgresql-setup --initdb
+systemctl stop postgresql || true
+
+cat >/usr/local/src/m3_password_policy.c <<'C_SOURCE'
+${password_policy_source}
+C_SOURCE
+PG_PKGLIBDIR=$(/usr/bin/pg_config --pkglibdir)
+install -d -o root -g root -m 0755 "$PG_PKGLIBDIR"
+gcc -Wall -Wextra -Werror -fPIC -shared -I"$(/usr/bin/pg_config --includedir-server)" \
+  -o "$PG_PKGLIBDIR/m3_password_policy.so" /usr/local/src/m3_password_policy.c
+chown root:root "$PG_PKGLIBDIR/m3_password_policy.so"
+chmod 0755 "$PG_PKGLIBDIR/m3_password_policy.so"
+
+umask 077
+secret_ready=false
+for attempt in $(seq 1 12); do
+  if aws --cli-connect-timeout 5 --cli-read-timeout 15 secretsmanager get-secret-value \
+      --region "$REGION" --secret-id "$SECRET_ARN" --query SecretString --output text \
+      >/run/m3-db-secret.json.tmp; then
+    mv /run/m3-db-secret.json.tmp /run/m3-db-secret.json
+    secret_ready=true
+    break
+  fi
+  rm -f /run/m3-db-secret.json.tmp
+  echo "Secrets Manager not ready yet (attempt $attempt/12); retrying in 10 seconds."
+  sleep 10
+done
+test "$secret_ready" = true || { echo 'Unable to retrieve database secret after retries' >&2; exit 1; }
+chmod 600 /run/m3-db-secret.json
+python3 - <<'PY'
+import json
+s=json.load(open('/run/m3-db-secret.json', encoding='utf-8'))
+for key in ('admin_password','app_rw_password','app_ro_password','replication_password'):
+    if not isinstance(s.get(key), str) or len(s[key]) < 15:
+        raise SystemExit(f'Database secret field {key} must contain at least 15 characters')
+password=s['replication_password'].replace('\\','\\\\').replace(':','\\:')
+with open('/var/lib/pgsql/.pgpass','w',encoding='utf-8') as f:
+  f.write(f"*:5432:replication:replicator:{password}\n")
+PY
+chown postgres:postgres /var/lib/pgsql/.pgpass
+chmod 0600 /var/lib/pgsql/.pgpass
+find "$PGDATA" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+
+# The primary's cloud-init runs asynchronously. Retry for up to 30 minutes,
+# with bounded connection time and backoff, until its replication role exists.
+export PGPASSFILE=/var/lib/pgsql/.pgpass
+ready=false
+deadline=$((SECONDS + 1800))
+delay=5
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if runuser -u postgres -- env PGPASSFILE="$PGPASSFILE" PGCONNECT_TIMEOUT=5 /usr/bin/pg_basebackup \
+      -h "$PRIMARY_IP" -U replicator -D "$PGDATA" -Fp -Xs -P -R --checkpoint=fast; then
+    ready=true
+    break
+  fi
+  echo "Primary replication endpoint not ready yet; retrying in $${delay}s."
+  sleep "$delay"
+  if [ "$delay" -lt 60 ]; then delay=$((delay * 2)); [ "$delay" -le 60 ] || delay=60; fi
+done
+test "$ready" = true
+chown -R postgres:postgres "$PGDATA"
+chmod 0700 "$PGDATA"
+cat >>"$PGDATA/postgresql.conf" <<'CONF'
+hot_standby = on
+shared_preload_libraries = 'm3_password_policy'
+CONF
+cat >>"$PGDATA/pg_hba.conf" <<'HBA'
+host replication replicator ${db_cidr_primary} scram-sha-256
+host replication replicator ${db_cidr_replica} scram-sha-256
+HBA
+systemctl enable --now postgresql
+for attempt in $(seq 1 60); do
+  if /usr/bin/pg_isready -h 127.0.0.1; then break; fi
+  sleep 2
+done
+/usr/bin/pg_isready -h 127.0.0.1
+rm -f /run/m3-db-secret.json
+cat >/usr/local/sbin/m3-postgres-backup <<'BACKUP'
+${backup_script}
+BACKUP
+chmod 0750 /usr/local/sbin/m3-postgres-backup
+chown root:root /usr/local/sbin/m3-postgres-backup
+cat >/etc/systemd/system/m3-postgres-backup.service <<'UNIT'
+[Unit]
+Description=PostgreSQL physical backup to existing project S3 bucket
+After=postgresql.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/m3-postgres-backup
+UNIT
+cat >/etc/systemd/system/m3-postgres-backup.timer <<'UNIT'
+[Unit]
+Description=Hourly PostgreSQL backup
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now m3-postgres-backup.timer
+cat >/usr/local/sbin/m3-db-status <<'SCRIPT'
+${status_script}
+SCRIPT
+cat >/usr/local/sbin/m3-restore-test <<'SCRIPT'
+${restore_script}
+SCRIPT
+cat >/usr/local/sbin/m3-logical-restore-test <<'SCRIPT'
+${logical_restore_script}
+SCRIPT
+cat >/usr/local/sbin/m3-failover-drill <<'SCRIPT'
+${failover_script}
+SCRIPT
+cat >/usr/local/sbin/m3-role-policy-check <<'SCRIPT'
+${role_policy_script}
+SCRIPT
+chmod 0750 /usr/local/sbin/m3-db-status /usr/local/sbin/m3-restore-test /usr/local/sbin/m3-logical-restore-test /usr/local/sbin/m3-failover-drill /usr/local/sbin/m3-role-policy-check
+echo 'Replica bootstrap complete; verify pg_stat_wal_receiver and replay lag.'

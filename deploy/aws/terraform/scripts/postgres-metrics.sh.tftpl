@@ -1,0 +1,13 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+REGION='${region}'
+PROJECT='${project_name}'
+NAMESPACE='CSS4005/PostgreSQL'
+
+LAG=$(runuser -u postgres -- psql -XAt -v ON_ERROR_STOP=1 -d postgres -c \
+  "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pg_stat_replication WHERE state='streaming') THEN 999999 WHEN max(replay_lag) IS NULL THEN 0 ELSE extract(epoch FROM max(replay_lag)) END FROM pg_stat_replication")
+[[ "$LAG" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo 'Invalid replication lag metric value' >&2; exit 1; }
+
+aws cloudwatch put-metric-data --region "$REGION" --namespace "$NAMESPACE" \
+  --metric-data "MetricName=ReplicationLagSeconds,Dimensions=[{Name=Project,Value=$${PROJECT}}],Value=$${LAG},Unit=Seconds"

@@ -1,0 +1,53 @@
+#!/bin/bash
+set -Eeuo pipefail
+REGION='${region}'
+BUCKET='${backup_bucket}'
+RETENTION_DAYS='${retention_days}'
+
+# The timer exists on both nodes. Only the writable primary emits base backups
+# and performs retention; the promoted standby begins at its next timer tick.
+if [[ "$(runuser -u postgres -- psql -XAt -d postgres -c 'SELECT pg_is_in_recovery()')" == t ]]; then
+  exit 0
+fi
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+BASE_DEST="s3://$${BUCKET}/postgres/basebackup/$${STAMP}"
+LOGICAL_DEST="s3://$${BUCKET}/postgres/logical/$${STAMP}"
+WORK=$(mktemp -d /var/lib/pgsql/backup/run.XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+chown postgres:postgres "$WORK"
+install -d -o postgres -g postgres -m 0700 "$WORK/base" "$WORK/logical"
+export PGPASSFILE=/var/lib/pgsql/.pgpass
+runuser -u postgres -- env PGPASSFILE="$PGPASSFILE" pg_basebackup \
+  -h 127.0.0.1 -U replicator -D "$WORK/base" -Fp -Xs -P
+aws s3 sync "$WORK/base/" "$BASE_DEST/" --region "$REGION" --only-show-errors
+
+DB_NAME=$(runuser -u postgres -- psql -XAt -d postgres -c \
+  "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres' ORDER BY datname LIMIT 1")
+test -n "$DB_NAME" || { echo 'No application database found for logical backup' >&2; exit 1; }
+runuser -u postgres -- pg_dump --format=custom --file="$WORK/logical/$${DB_NAME}.dump" --dbname="$DB_NAME"
+aws s3 cp "$WORK/logical/$${DB_NAME}.dump" "$LOGICAL_DEST/$${DB_NAME}.dump" \
+  --region "$REGION" --only-show-errors
+
+# Delete both current and noncurrent versions older than 14 days, scoped to the
+# PostgreSQL prefix. This compensates for bucket versioning without changing M2.
+python3 - "$REGION" "$BUCKET" "$RETENTION_DAYS" <<'PY'
+import datetime, json, subprocess, sys
+region, bucket, days = sys.argv[1], sys.argv[2], int(sys.argv[3])
+cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+data = json.loads(subprocess.check_output([
+    'aws', 's3api', 'list-object-versions', '--bucket', bucket,
+    '--prefix', 'postgres/', '--region', region, '--output', 'json'
+], text=True))
+remove = []
+for group in ('Versions', 'DeleteMarkers'):
+    for item in data.get(group, []):
+        modified = datetime.datetime.fromisoformat(item['LastModified'].replace('Z', '+00:00'))
+        if modified < cutoff:
+            remove.append({'Key': item['Key'], 'VersionId': item['VersionId']})
+for offset in range(0, len(remove), 1000):
+    subprocess.run([
+        'aws', 's3api', 'delete-objects', '--bucket', bucket, '--region', region,
+        '--delete', json.dumps({'Objects': remove[offset:offset + 1000], 'Quiet': True})
+    ], check=True, stdout=subprocess.DEVNULL)
+PY

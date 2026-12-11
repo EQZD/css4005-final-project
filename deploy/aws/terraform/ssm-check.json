@@ -1,0 +1,1 @@
+{"commands":["free -m","ps aux --sort=-%mem | head -10","pgrep -af \"dnf|yum|iptables|nat-repair\"","tail -30 /var/log/cloud-init-output.log","df -h"]}

@@ -1,0 +1,39 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+APP_CIDR_A='${app_cidr_a}'
+APP_CIDR_B='${app_cidr_b}'
+DB_CIDR_A='${db_cidr_a}'
+DB_CIDR_B='${db_cidr_b}'
+
+IPTABLES="$(command -v iptables)"
+# /proc/net/route stores flags as hex. Require RTF_UP and RTF_GATEWAY; the
+# low nibble is commonly 3 and may include additional flag bits (7/B/F).
+IFACE="$(awk 'NR > 1 && $2 == "00000000" && $3 != "00000000" && tolower(substr($4, length($4), 1)) ~ /^[37bf]$/ { print $1; exit }' /proc/net/route)"
+test -n "$IFACE" || { echo 'No default-route network interface found; cannot configure NAT' >&2; exit 1; }
+ip link show dev "$IFACE" >/dev/null
+
+echo 1 > /proc/sys/net/ipv4/ip_forward
+
+# Use dedicated chains so re-running this script replaces only project NAT
+# rules and does not flush unrelated firewall rules.
+"$IPTABLES" -t nat -N CSS4005_POSTROUTING 2>/dev/null || true
+"$IPTABLES" -t nat -F CSS4005_POSTROUTING
+"$IPTABLES" -N CSS4005_FORWARD 2>/dev/null || true
+"$IPTABLES" -F CSS4005_FORWARD
+
+for subnet_cidr in "$APP_CIDR_A" "$APP_CIDR_B" "$DB_CIDR_A" "$DB_CIDR_B"; do
+  "$IPTABLES" -t nat -A CSS4005_POSTROUTING -s "$subnet_cidr" -o "$IFACE" -j MASQUERADE
+  "$IPTABLES" -A CSS4005_FORWARD -i "$IFACE" -o "$IFACE" -s "$subnet_cidr" \
+    -m conntrack --ctstate NEW,ESTABLISHED,RELATED -j ACCEPT
+  "$IPTABLES" -A CSS4005_FORWARD -i "$IFACE" -o "$IFACE" -d "$subnet_cidr" \
+    -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+done
+
+"$IPTABLES" -t nat -C POSTROUTING -j CSS4005_POSTROUTING 2>/dev/null || \
+  "$IPTABLES" -t nat -I POSTROUTING 1 -j CSS4005_POSTROUTING
+"$IPTABLES" -C FORWARD -j CSS4005_FORWARD 2>/dev/null || \
+  "$IPTABLES" -I FORWARD 1 -j CSS4005_FORWARD
+
+# nat-setup.service reconstructs these managed chains on each boot after
+# networking is online; iptables-services is not required for persistence.
