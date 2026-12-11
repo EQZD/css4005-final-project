@@ -19,13 +19,11 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO admin;
 GRANT USAGE ON SCHEMA public TO app_rw, app_ro;
 
--- The app creates its tables on startup, so app_rw also needs CREATE once;
--- in a hardened setup the tables are created by admin (migrations) instead.
-GRANT CREATE ON SCHEMA public TO app_rw;
-
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_rw;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_rw;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO app_ro;
 
--- Tables created later by app_rw are readable by app_ro as well.
-ALTER DEFAULT PRIVILEGES FOR ROLE app_rw IN SCHEMA public GRANT SELECT ON TABLES TO app_ro;
+-- Schema migrations run as admin; the runtime app_rw role cannot create objects.
+ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw;
+ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public GRANT SELECT ON TABLES TO app_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_rw;

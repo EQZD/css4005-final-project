@@ -28,9 +28,18 @@ class LocalStorage:
 class S3Storage:
     def __init__(self, bucket: str):
         import boto3
+        from botocore.config import Config
 
         self.bucket = bucket
         self.client = boto3.client("s3")
+        self.health_client = boto3.client(
+            "s3",
+            config=Config(
+                connect_timeout=2,
+                read_timeout=4,
+                retries={"total_max_attempts": 1},
+            ),
+        )
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
@@ -38,9 +47,18 @@ class S3Storage:
     def get(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
+    def presigned_get_url(self, key: str, expires_in: int = 300) -> str:
+        if not 1 <= expires_in <= 3600:
+            raise ValueError("expires_in must be between 1 and 3600 seconds")
+        return self.client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": key},
+            ExpiresIn=expires_in,
+        )
+
     def check(self) -> bool:
         try:
-            self.client.head_bucket(Bucket=self.bucket)
+            self.health_client.get_bucket_location(Bucket=self.bucket)
             return True
         except Exception:
             return False

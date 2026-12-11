@@ -13,8 +13,16 @@ data/
 .terraform/
 *.tfstate
 *.tfstate.*
+*.tfplan
 *.tfvars
 !*.tfvars.example
 # keys
 *.pem
 *.key
+
+# Rendered/local Kubernetes configuration (never commit credentials or bucket-specific files)
+deploy/kubernetes/secret.local.yaml
+deploy/kubernetes/configmap.s3.rendered.yaml
+secrets/
+personalvariant.txt
+status.txt

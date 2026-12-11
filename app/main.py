@@ -9,7 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -65,7 +65,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db.create_schema()
+        if settings.auto_create_schema:
+            db.create_schema()
         app.state.analytics = Analytics(settings.clickhouse_url, settings.app_owner)
         log.info("started", extra={"event": "startup"})
         log.info("db=%s storage=%s version=%s", settings.db_engine, settings.storage_backend, settings.app_version)
@@ -200,19 +201,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("attach", item.id)
             return to_out(item)
 
-    @app.get("/api/items/{item_id}/attachment")
+    @app.get("/api/items/{item_id}/attachment", response_model=None)
     def download(item_id: int):
         with db.session() as s:
             item = get_or_404(s, item_id)
             if not item.attachment_key:
                 raise HTTPException(404, "no attachment")
+            if settings.storage_backend == "s3":
+                url = storage.presigned_get_url(item.attachment_key, expires_in=300)
+                return RedirectResponse(url, status_code=307)
             data = storage.get(item.attachment_key)
             headers = {"content-disposition": f'attachment; filename="{item.attachment_name}"'}
             return Response(data, media_type=item.attachment_type or "application/octet-stream", headers=headers)
 
     @app.post("/api/admin/check-password")
     def password_policy(body: PasswordIn):
-        return check_password(body.password, settings.password_min_length)
+        return check_password(
+            body.password,
+            settings.password_min_length,
+            settings.password_require_symbol,
+        )
 
     return app
 

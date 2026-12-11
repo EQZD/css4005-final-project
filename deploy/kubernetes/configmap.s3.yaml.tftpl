@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: internship-offers-config
+  namespace: internship-offers
+data:
+  APP_NAME: Internship Offers
+  APP_OWNER: "Set your name and student ID"
+  APP_VERSION: eks
+  LOG_LEVEL: INFO
+  LOG_FORMAT: json
+  PASSWORD_MIN_LENGTH: "15"
+  PASSWORD_REQUIRE_SYMBOL: "false"
+  AUTO_CREATE_SCHEMA: "false"
+  STORAGE_BACKEND: s3
+  BUCKET: ${uploads_bucket}

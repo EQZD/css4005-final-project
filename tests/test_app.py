@@ -15,6 +15,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("STORAGE_BACKEND", "local")
     monkeypatch.setenv("BUCKET", str(tmp_path / "uploads"))
     monkeypatch.setenv("APP_OWNER", "Test Student 123")
+    monkeypatch.setenv("PASSWORD_MIN_LENGTH", "15")
+    monkeypatch.setenv("PASSWORD_REQUIRE_SYMBOL", "false")
     with TestClient(create_app()) as c:
         yield c
 
@@ -66,6 +68,43 @@ def test_password_checker(client):
     assert weak["rules"]["not_common"] is False
     assert check_password("Str0ng!Passw0rd#2026")["ok"] is True
     assert check_password("Short1!", min_length=12)["rules"]["min_length"] is False
+
+
+def test_variant_password_policy_allows_no_symbol_but_requires_15_characters(client):
+    allowed = client.post("/api/admin/check-password", json={"password": "abcdefghijklmnop"}).json()
+    assert allowed["ok"] is True
+    assert allowed["min_length"] == 15
+    assert allowed["require_symbol"] is False
+
+    too_short = client.post("/api/admin/check-password", json={"password": "abcdefghijklmn"}).json()
+    assert too_short["ok"] is False
+    assert too_short["rules"]["min_length"] is False
+
+
+def test_s3_health_check_uses_a_bounded_request(monkeypatch):
+    import boto3
+
+    from app.storage import S3Storage
+
+    clients = []
+
+    class FakeS3Client:
+        def get_bucket_location(self, **_kwargs):
+            return {"LocationConstraint": "eu-central-1"}
+
+    def fake_client(service_name, **kwargs):
+        assert service_name == "s3"
+        clients.append(kwargs.get("config"))
+        return FakeS3Client()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    storage = S3Storage("test-bucket")
+
+    assert storage.check() is True
+    assert clients[0] is None
+    assert clients[1].connect_timeout == 2
+    assert clients[1].read_timeout == 4
+    assert clients[1].retries["total_max_attempts"] == 1
 
 
 def test_secret_key_required(monkeypatch):

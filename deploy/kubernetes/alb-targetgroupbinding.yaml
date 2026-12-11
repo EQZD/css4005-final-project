@@ -1,0 +1,14 @@
+# Apply only after enable_alb=true was applied and AWS Load Balancer Controller
+# plus its CRDs are installed with the official version-matched IAM policy.
+# This file does not install or impersonate that controller.
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: traefik-existing-alb-target-group
+  namespace: kube-system
+spec:
+  targetGroupARN: REPLACE_WITH_TERRAFORM_alb_target_group_arn
+  targetType: ip
+  serviceRef:
+    name: traefik
+    port: web

@@ -1,20 +1,20 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
 name: ci
 
 on:
   push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  quality-and-secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -23,3 +23,174 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check . && ruff format --check .
       - run: pytest -q
+      - name: Audit Python dependencies
+        run: pip install pip-audit && pip-audit -r requirements.txt
+      - name: Scan full Git history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: hashicorp/setup-terraform@v3
+      - name: Validate Terraform stacks
+        shell: bash
+        run: |
+          terraform fmt -check -recursive
+          for directory in deploy/aws/terraform deploy/aws/eks-app; do
+            terraform -chdir="$directory" init -backend=false -input=false
+            terraform -chdir="$directory" validate
+          done
+      - name: Scan Terraform configuration
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL
+          exit-code: "1"
+
+  build-and-image-scan:
+    needs: quality-and-secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the ARM64 image
+        run: docker buildx build --platform linux/arm64 --load --tag internship-offers:${GITHUB_SHA} .
+      - name: Scan image and fail on critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: internship-offers:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Save scanned image for the publish job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save internship-offers:${GITHUB_SHA} --output "$RUNNER_TEMP/internship-offers.tar"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: scanned-arm64-image
+          path: ${{ runner.temp }}/internship-offers.tar
+          retention-days: 1
+
+  publish-and-deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-and-image-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: scanned-arm64-image
+          path: image-artifact
+      - name: Configure AWS credentials with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: GitHubActions-${{ github.run_id }}
+      - name: Publish immutable image
+        if: github.event_name == 'push'
+        env:
+          ECR_REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+        run: |
+          docker load --input image-artifact/internship-offers.tar
+          aws ecr get-login-password --region eu-central-1 | docker login --username AWS --password-stdin "$ECR_REPOSITORY_URI" >/dev/null
+          docker tag "internship-offers:${GITHUB_SHA}" "$ECR_REPOSITORY_URI:${GITHUB_SHA}"
+          docker push "$ECR_REPOSITORY_URI:${GITHUB_SHA}"
+      - name: Configure kubectl
+        env:
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region eu-central-1
+      - name: Render application configuration and run schema migrations
+        env:
+          ECR_REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          UPLOADS_BUCKET_NAME: ${{ vars.UPLOADS_BUCKET_NAME }}
+          APP_OWNER: ${{ vars.APP_OWNER }}
+          APP_SECRET_ARN: ${{ vars.APP_SECRET_ARN }}
+          APP_DB_SECRET_ARN: ${{ vars.APP_DB_SECRET_ARN }}
+          APP_MIGRATION_SECRET_ARN: ${{ vars.APP_MIGRATION_SECRET_ARN }}
+          DB_HOST: ${{ vars.DB_HOST }}
+        run: |
+          : "${UPLOADS_BUCKET_NAME:?Set the UPLOADS_BUCKET_NAME repository variable}"
+          : "${APP_OWNER:?Set the APP_OWNER repository variable}"
+          : "${APP_SECRET_ARN:?Set the APP_SECRET_ARN repository variable}"
+          : "${APP_DB_SECRET_ARN:?Set the APP_DB_SECRET_ARN repository variable}"
+          : "${APP_MIGRATION_SECRET_ARN:?Set the APP_MIGRATION_SECRET_ARN repository variable}"
+          : "${DB_HOST:?Set the DB_HOST repository variable}"
+          python3 - <<'PY' | kubectl -n internship-offers apply -f -
+          import json, os
+          from pathlib import Path
+          manifest = Path("deploy/kubernetes/configmap.s3.yaml.tftpl").read_text()
+          manifest = manifest.replace("${uploads_bucket}", os.environ["UPLOADS_BUCKET_NAME"])
+          manifest = manifest.replace('APP_OWNER: "Set your name and student ID"', "APP_OWNER: " + json.dumps(os.environ["APP_OWNER"]))
+          if "${uploads_bucket}" in manifest or "Set your name and student ID" in manifest:
+              raise SystemExit("Unrendered ConfigMap value")
+          print(manifest, end="")
+          PY
+          kubectl apply -f deploy/kubernetes/eks-serviceaccount.yaml
+          kubectl -n internship-offers delete job internship-offers-schema-migrate --ignore-not-found
+          python3 - <<'PY' | kubectl apply -f -
+          import os
+          from pathlib import Path
+          manifest = Path("deploy/kubernetes/migrate-job.yaml.tftpl").read_text()
+          manifest = manifest.replace("REPLACE_WITH_IMMUTABLE_IMAGE", f"{os.environ['ECR_REPOSITORY_URI']}:{os.environ['GITHUB_SHA']}")
+          manifest = manifest.replace("REPLACE_WITH_MIGRATION_SECRET_ARN", os.environ["APP_MIGRATION_SECRET_ARN"])
+          manifest = manifest.replace("REPLACE_WITH_DB_HOST", os.environ["DB_HOST"])
+          if "REPLACE_WITH_" in manifest:
+              raise SystemExit("Unrendered migration manifest placeholder")
+          print(manifest, end="")
+          PY
+          kubectl -n internship-offers wait --for=condition=complete job/internship-offers-schema-migrate --timeout=180s || {
+            kubectl -n internship-offers logs job/internship-offers-schema-migrate --all-containers=true --prefix=true || true
+            exit 1
+          }
+      - name: Apply application resources and CloudWatch scrape monitor
+        env:
+          ECR_REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          APP_SECRET_ARN: ${{ vars.APP_SECRET_ARN }}
+          APP_DB_SECRET_ARN: ${{ vars.APP_DB_SECRET_ARN }}
+          DB_HOST: ${{ vars.DB_HOST }}
+        run: |
+          : "${APP_SECRET_ARN:?Set the APP_SECRET_ARN repository variable}"
+          : "${APP_DB_SECRET_ARN:?Set the APP_DB_SECRET_ARN repository variable}"
+          : "${DB_HOST:?Set the DB_HOST repository variable}"
+          python3 - <<'PY' | kubectl apply -f -
+          import os
+          from pathlib import Path
+          manifest = Path("deploy/kubernetes/base.yaml").read_text()
+          manifest = manifest.replace("REPLACE_WITH_IMMUTABLE_IMAGE", f"{os.environ['ECR_REPOSITORY_URI']}:{os.environ['GITHUB_SHA']}")
+          manifest = manifest.replace("REPLACE_WITH_APP_SECRET_ARN", os.environ["APP_SECRET_ARN"])
+          manifest = manifest.replace("REPLACE_WITH_APP_DB_SECRET_ARN", os.environ["APP_DB_SECRET_ARN"])
+          manifest = manifest.replace("REPLACE_WITH_DB_HOST", os.environ["DB_HOST"])
+          if "REPLACE_WITH_" in manifest:
+              raise SystemExit("Unrendered Deployment placeholder")
+          print(manifest, end="")
+          PY
+          kubectl -n internship-offers wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=180s
+          kubectl -n internship-offers apply -f deploy/kubernetes/servicemonitor.yaml
+          kubectl -n internship-offers rollout status deployment/internship-offers --timeout=300s
+
+  rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: GitHubRollback-${{ github.run_id }}
+      - name: Configure kubectl
+        env:
+          EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region eu-central-1
+      - name: Roll back and wait for readiness
+        run: |
+          kubectl -n internship-offers rollout undo deployment/internship-offers
+          kubectl -n internship-offers rollout status deployment/internship-offers --timeout=300s
