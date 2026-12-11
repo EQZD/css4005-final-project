@@ -1,0 +1,16 @@
+22_ec2_volume_encryption
+CAPTURED=2026-12-11T08:22:07+05:00
+COMMAND=aws ec2 describe-volumes --region eu-central-1 --profile terraform --filters Name=attachment.instance-id,Values=i-0a8da59d8380b35fa,i-0812cf1e6a33cf7b4,i-0b9cf56c1f991b7d2 --query Volumes[].{Volume:VolumeId,Instance:Attachments[0].InstanceId,Device:Attachments[0].Device,Size:Size,Type:VolumeType,Encrypted:Encrypted,State:State} --output table
+EXIT=0
+========================================================================================
+------------------------------------------------------------------------------------------------------
+|                                           DescribeVolumes                                          |
++-----------+------------+----------------------+-------+---------+-------+--------------------------+
+|  Device   | Encrypted  |      Instance        | Size  |  State  | Type  |         Volume           |
++-----------+------------+----------------------+-------+---------+-------+--------------------------+
+|  /dev/sdf |  True      |  i-0812cf1e6a33cf7b4 |  30   |  in-use |  gp3  |  vol-012d2b5a87fa8c129   |
+|  /dev/xvda|  True      |  i-0b9cf56c1f991b7d2 |  16   |  in-use |  gp3  |  vol-04099d5d0ba04e525   |
+|  /dev/xvda|  False     |  i-0a8da59d8380b35fa |  8    |  in-use |  gp3  |  vol-0ad7b2244a829b25c   |
+|  /dev/sdf |  True      |  i-0b9cf56c1f991b7d2 |  30   |  in-use |  gp3  |  vol-0c690315084de875d   |
+|  /dev/xvda|  True      |  i-0812cf1e6a33cf7b4 |  16   |  in-use |  gp3  |  vol-09719be8d3a52a376   |
++-----------+------------+----------------------+-------+---------+-------+--------------------------+

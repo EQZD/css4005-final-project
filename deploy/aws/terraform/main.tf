@@ -421,6 +421,12 @@ resource "aws_instance" "nat" {
   associate_public_ip_address = true
   source_dest_check           = false
 
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = 8
+    encrypted   = true
+  }
+
   user_data = <<-EOF
     #!/bin/bash
     set -Eeuo pipefail

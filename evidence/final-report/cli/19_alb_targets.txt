@@ -1,0 +1,19 @@
+19_alb_targets
+CAPTURED=2026-12-11T08:22:04+05:00
+COMMAND=powershell.exe -NoProfile -Command "$tg=(kubectl --context ci-akim-eks -n internship-offers get targetgroupbinding -o jsonpath='{.items[0].spec.targetGroupARN}'); aws elbv2 describe-target-health --region eu-central-1 --profile terraform --target-group-arn $tg --query 'TargetHealthDescriptions[].{IP:Target.Id,Port:Target.Port,State:TargetHealth.State,Reason:TargetHealth.Reason}' --output json"
+EXIT=0
+========================================================================================
+[
+    {
+        "IP": "10.126.11.52",
+        "Port": 8000,
+        "State": "draining",
+        "Reason": "Target.DeregistrationInProgress"
+    },
+    {
+        "IP": "10.126.12.106",
+        "Port": 8000,
+        "State": "healthy",
+        "Reason": null
+    }
+]

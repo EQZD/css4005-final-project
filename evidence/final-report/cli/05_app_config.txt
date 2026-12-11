@@ -1,0 +1,13 @@
+05_app_config
+CAPTURED=2026-12-11T08:19:21+05:00
+COMMAND=kubectl --context ci-akim-eks -n internship-offers get configmap internship-offers-config -o jsonpath={.data.APP_NAME}{\"\nAPP_OWNER=\"}{.data.APP_OWNER}{\"\nAPP_VERSION=\"}{.data.APP_VERSION}{\"\nAUTO_CREATE_SCHEMA=\"}{.data.AUTO_CREATE_SCHEMA}{\"\nSTORAGE_BACKEND=\"}{.data.STORAGE_BACKEND}{\"\nPASSWORD_MIN_LENGTH=\"}{.data.PASSWORD_MIN_LENGTH}{\"\nPASSWORD_REQUIRE_SYMBOL=\"}{.data.PASSWORD_REQUIRE_SYMBOL}{\"\nBUCKET=\"}{.data.BUCKET}{\"\n\"}
+EXIT=0
+========================================================================================
+Internship Offers
+APP_OWNER=Akim Shakirov (S23070455)
+APP_VERSION=eks
+AUTO_CREATE_SCHEMA=false
+STORAGE_BACKEND=s3
+PASSWORD_MIN_LENGTH=15
+PASSWORD_REQUIRE_SYMBOL=false
+BUCKET=ci-akim-shakirov-7864-uploads-20261210134637422100000003

@@ -1,0 +1,22 @@
+11_s3_encryption
+CAPTURED=2026-12-11T08:00:04+05:00
+COMMAND=aws s3api get-bucket-encryption --bucket ci-akim-shakirov-7864-uploads-20261210134637422100000003 --region eu-central-1 --profile terraform
+EXIT=0
+========================================================================================
+{
+    "ServerSideEncryptionConfiguration": {
+        "Rules": [
+            {
+                "ApplyServerSideEncryptionByDefault": {
+                    "SSEAlgorithm": "AES256"
+                },
+                "BucketKeyEnabled": false,
+                "BlockedEncryptionTypes": {
+                    "EncryptionType": [
+                        "SSE-C"
+                    ]
+                }
+            }
+        ]
+    }
+}

@@ -1,0 +1,6 @@
+08_readyz
+CAPTURED=2026-12-11T08:00:04+05:00
+COMMAND=powershell.exe -NoProfile -Command "$h=(kubectl --context ci-akim-eks -n internship-offers get ingress internship-offers -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'); 1..4 | ForEach-Object { curl.exe --max-time 25 -sS -o NUL -w ('readyz %{http_code} %{time_total}s`n') ('http://'+$h+'/readyz') }"
+EXIT=0
+========================================================================================
+readyz 503 20.314052s`nreadyz 200 0.192972s`nreadyz 200 0.208368s`nreadyz 200 0.188547s`n

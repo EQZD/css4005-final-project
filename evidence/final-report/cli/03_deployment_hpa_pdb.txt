@@ -1,0 +1,11 @@
+﻿Captured 2026-12-11T09:00:26.4014667+05:00
+Command: kubectl get deployment,hpa,pdb -n internship-offers
+NAME                                READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/internship-offers   1/2     2            1           5h19m
+
+NAME                                                    REFERENCE                      TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/internship-offers   Deployment/internship-offers   cpu: 3%/60%   2         4         2          5h19m
+
+NAME                                           MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/internship-offers   1               N/A               0                     5h19m
+

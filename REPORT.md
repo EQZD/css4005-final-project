@@ -1,6 +1,6 @@
 # CSS4005 Final Project Report — Internship Offers
 
-**Draft for evidence review — 11 December 2026.** This report separates code
+**Evidence snapshot - 11 December 2026.** This report separates live evidence, code configuration, and unperformed acceptance drills. The appendix embeds captured CLI/API output images; raw command outputs are preserved in `evidence/final-report/cli/`. Pending items are not represented as completed.
 that exists, live state observed during checks, and required drills that have
 not been run. Do not submit the remaining `[EVIDENCE REQUIRED]` items as proven.
 
@@ -26,16 +26,16 @@ not been run. Do not submit the remaining `[EVIDENCE REQUIRED]` items as proven.
 | traffic_pattern | spiky | HPA targets CPU 60%; node group is currently fixed at two Spot nodes; load test still required |
 | rpo | 15 minutes | WAL archive timeout 60 seconds, streaming replication, hourly backup scripts; measured RPO evidence still required |
 | rto | 30 minutes | Manual failover and restore runbooks; measured drill evidence still required |
-| monthly_budget_usd | $15 | `deploy/aws/terraform/budget.tf`; budget and email subscription are in plan but not yet applied |
+| monthly_budget_usd | $15 | Live AWS Budget is $15; 50%, 80%, and 100% threshold notifications are configured. Email subscribers exist, but SNS remains PendingConfirmation until the AWS email link is clicked |
 | db_engine | PostgreSQL | PostgreSQL 15 bootstrap templates and live primary/replica EC2 instances |
 | clickhouse_required | no | No ClickHouse node or `CLICKHOUSE_URL` is configured |
 | cluster | managed-k8s-if-credits | Existing EKS cluster `ci-akim-eks`, status `ACTIVE`; extension stack in `deploy/aws/eks-app` |
-| hpa_cpu_target | 60% | Live HPA reports `3%/60%`, two replicas |
+| hpa_cpu_target | 60% | Live HPA reports `2%/60%`, two replicas |
 | password_min_length | 15 | Application checker, DB password hook template, and CI test code |
 | password_require_symbol | no | Application policy and variant test |
-| alert_cpu_pct | 80% | EKS CloudWatch alarm definitions in Terraform; creation and notification test pending |
-| alert_5xx_per_min | 10 | EKS CloudWatch alarm definition; creation and notification test pending |
-| backup_retention_days | 14 | PostgreSQL script and DLM policy definition; DLM plan is not applied |
+| alert_cpu_pct | 80% | 80% CPU alarm threshold is required, but the two stale worker alarms were removed; no CPU alarm currently covers the replacement workers |
+| alert_5xx_per_min | 10 | ALB 5xx alarm exists at 10/min; the active ALB alarm is currently `OK`; notification path remains unconfirmed |
+| backup_retention_days | 14 | PostgreSQL backup retention is configured in scripts; S3 lifecycle and DLM snapshot policy are not active/verified |
 
 ## 2. Architecture
 
@@ -48,19 +48,19 @@ flowchart LR
     SVC --> APP[Internship Offers\n2 ARM64 Pods in two AZs]
     subgraph VPC[10.126.0.0/16 — eu-central-1]
       subgraph AZA[eu-central-1a]
-        APPA[App subnet 10.126.11.0/24\nSpot worker m7g.medium]
+        APPA[App subnet 10.126.11.0/24\nSpot worker c6g.medium]
         DB1[DB subnet 10.126.21.0/24\nPostgreSQL primary t4g.small]
       end
       subgraph AZB[eu-central-1b]
-        APPB[App subnet 10.126.12.0/24\nSpot worker c7g.medium]
+        APPB[App subnet 10.126.12.0/24\nSpot worker c6g.medium]
         DB2[DB subnet 10.126.22.0/24\nPostgreSQL replica t4g.small]
         SYS[EKS Auto Mode system node\ncurrently observed in DB subnet]
       end
       DB1 -->|async WAL streaming| DB2
       APP -->|DB 5432| DB1
-      APP --> S3EP[Planned S3 Gateway Endpoint]
-      DB1 -->|WAL and backups| S3EP
-      S3EP --> S3[(Existing private bucket)]
+      APP -->|S3 calls through current NAT route| NAT
+      DB1 -->|WAL and backups through current NAT route| NAT
+      NAT --> S3[(Existing private bucket)]
       NAT[NAT EC2 t4g.small\npublic subnet, AZ-a] --> Internet
       APPA --> NAT
       APPB --> NAT
@@ -72,12 +72,7 @@ flowchart LR
     Ops -->|SSM Session Manager; no SSH| DB2
 ```
 
-The S3 Gateway Endpoint and its route-table associations are prepared in the
-latest Terraform configuration and plan; they are **not yet deployed**. Its
-policy permits the existing upload/backup prefixes and the regional ECR image
-layer bucket required for private image pulls. The live S3 check currently
-uses the NAT path. The single NAT instance is a shared egress point and a
-single point of failure.
+The S3 Gateway Endpoint is not attached. Live app and DB route tables send default traffic through the shared NAT instance, so S3 requests currently use NAT egress. The NAT instance remains a shared egress point and single point of failure. The Auto Mode system node remains in DB subnet B because EKS-managed NodeClass default explicitly includes all four app and DB subnets. This is an unintended placement finding; see docs/operations/eks-api-and-system-node.md.
 
 ### 2.2 Shared responsibility
 
@@ -105,10 +100,10 @@ Four ADRs are in the repository:
 |---|---|---|---|
 | Public | `eu-central-1a` | `10.126.1.0/24` | Internet Gateway; NAT and ALB subnets |
 | Public | `eu-central-1b` | `10.126.2.0/24` | Internet Gateway; ALB subnet |
-| App | `eu-central-1a` | `10.126.11.0/24` | NAT default route; planned S3 gateway route |
-| App | `eu-central-1b` | `10.126.12.0/24` | NAT default route; planned S3 gateway route |
-| DB | `eu-central-1a` | `10.126.21.0/24` | NAT default route; planned S3 gateway route |
-| DB | `eu-central-1b` | `10.126.22.0/24` | NAT default route; planned S3 gateway route |
+| App | `eu-central-1a` | `10.126.11.0/24` | Default route through NAT; S3 Gateway Endpoint absent |
+| App | `eu-central-1b` | `10.126.12.0/24` | Default route through NAT; S3 Gateway Endpoint absent |
+| DB | `eu-central-1a` | `10.126.21.0/24` | Default route through NAT; S3 Gateway Endpoint absent |
+| DB | `eu-central-1b` | `10.126.22.0/24` | Default route through NAT; S3 Gateway Endpoint absent |
 
 | Rule | Source / destination | Port | Purpose / status |
 |---|---|---:|---|
@@ -118,15 +113,9 @@ Four ADRs are in the repository:
 | PostgreSQL ingress | App security group | TCP 5432 | App-to-database connections |
 | PostgreSQL replication | DB security group itself | TCP 5432 | Primary/replica streaming |
 | SSH | Internet | TCP 22 | No SSH rule; administration is intended through SSM |
-| NAT HTTP ingress | Internet | TCP 80 | Still present in AWS according to the refreshed plan; Terraform proposes removal because EKS ALB is the active ingress |
+| NAT HTTP ingress | Internet | TCP 80 | Closed on 11 Dec 2026 by targeted Terraform update; ALB is the active app entry point |
 
-The DB subnets use a stateless NACL with explicit PostgreSQL, HTTPS, and
-ephemeral return-traffic rules. The rules are in
-`deploy/aws/terraform/main.tf`. The database SG is restricted to app and DB
-SG sources. **A DB-port connectivity test from the public internet and public
-tier has not been recorded.** The EKS API endpoint is currently public with
-`0.0.0.0/0`; restrict it to the presenter's current IP after confirming a
-recovery access path.
+Live AWS confirms the custom DB NACL is attached to both DB subnets and has PostgreSQL, ephemeral return, HTTPS egress, and deny-all remainder rules. DB SG allows TCP/5432 only from app and DB SGs. A workstation probe to the NAT public IP on TCP/5432 returned `False`; DB instances have no public IP. The separate probe from a public-tier host remains unrun. EKS public API was restricted on 11 Dec 2026 to 178.88.24.205/32. AWS CLI credentials provide a recovery path to update the CIDR if the client IP changes. NAT TCP/80 was removed; private forwarding rules remain.
 
 ## 4. Compute, Linux and the Kubernetes cluster
 
@@ -137,9 +126,9 @@ recovery access path.
 | NAT | `t4g.small`, ARM64 | `eu-central-1a` | `10.126.1.92`; root gp3 8 GiB is **unencrypted** |
 | PostgreSQL primary | `t4g.small`, ARM64 | `eu-central-1a` | `10.126.21.55`; encrypted 16 GiB root and 30 GiB data EBS |
 | PostgreSQL replica | `t4g.small`, ARM64 | `eu-central-1b` | `10.126.22.104`; encrypted 16 GiB root and 30 GiB data EBS |
-| EKS managed Spot worker | `m7g.medium`, ARM64 | `eu-central-1a` | `10.126.11.78`; app subnet |
-| EKS managed Spot worker | `c7g.medium`, ARM64 | `eu-central-1b` | `10.126.12.102`; app subnet |
-| EKS Auto Mode system capacity | `c6g.large`, ARM64 | `eu-central-1b` | `10.126.22.69`; observed in DB subnet, running CoreDNS and metrics-server |
+| EKS managed Spot worker | `c6g.medium`, ARM64 | `eu-central-1a` | `10.126.11.163`; app subnet (live node IP) |
+| EKS managed Spot worker | `c6g.medium`, ARM64 | `eu-central-1b` | `10.126.12.132`; app subnet (live EC2 observation) |
+| EKS Auto Mode system capacity | ARM64 Bottlerocket node | `eu-central-1b` | `10.126.22.69`; observed in DB subnet, running system components; exact EC2 type not confirmed in this capture |
 
 The node group is configured min/desired/max `2/2/2`; it has no automatic
 node-scale-out. The capacity plan is a manual node-group size change. Application
@@ -156,36 +145,27 @@ replicas, Pod requests `100m CPU / 128Mi`, limits `500m / 256Mi`, non-root UID
 volume for runtime secret files. A topology spread constraint distributes
 replicas across zones. The Service exposes port 8000; EKS Auto Mode Ingress
 registers Pod IP targets with the ALB. Metrics API is available and HPA is
-currently `3%/60%` with `2` replicas, min `2`, max `4`.
+currently `2%/60%` with `2` replicas, min `2`, max `4`.
 
-The liveness endpoint is `/healthz`; readiness is `/readyz`. Recent probe events
-show intermittent timeouts because readiness performs a synchronous S3
-request. The local fix bounds that S3 health request to one attempt with a
-2-second connect timeout and 4-second read timeout, adds an 8-second Kubernetes
-readiness timeout, and routes S3 through the planned Gateway Endpoint. These
-changes are **not deployed yet**.
+The deployed image 81cd89033d090b0024b4ad2845cb6e64b8e212ca includes bounded/cached S3 health checks. A five-request sample at 08:47 +05 on 11 Dec returned 2 HTTP 200 and 3 HTTP 503 responses (0.21-10.23 seconds). A later corrected PowerShell run at about 09:00 returned 5/5 HTTP 200 in 0.18-0.28 seconds. The later sample is encouraging but does not prove sustained readiness; the S3 Gateway Endpoint remains unapplied.
 
 The Dockerfile builds a Python 3.12 slim runtime, installs dependencies in a
-build stage, runs as UID 10001, and has a `/healthz` container health check. The
-live ECR image is ARM64 and tagged `demo-20261210-215445`.
+build stage, runs as UID 10001, and has a `/healthz` container health check.
+The live ARM64 image uses immutable tag `81cd89033d090b0024b4ad2845cb6e64b8e212ca`; running container digest is `sha256:b71cac488822aa1a4c1033446861913353ac821498208e7a90d891bad9cff7d0`.
 
 | Evidence item | Status |
 |---|---|
-| `kubectl get nodes` and pod AZ spread | Observed 11 Dec 2026; capture screenshot/output for submission |
-| Two ready app replicas | Observed 11 Dec 2026 |
-| Rolling update with zero failed requests | Not run |
-| Rollback | Not run |
-| Pod deletion/self-heal | Not run as a recorded drill |
+| `kubectl get nodes` and pod AZ spread | Captured: two application Pods on workers in `eu-central-1a` and `eu-central-1b`; system node in DB subnet B |
+| Two ready app replicas | Current snapshot: 2/2 Ready, one Pod in each app AZ |
+| Rolling update | CI run 48699311473 completed deployment rollout successfully; zero failed client requests were not measured |
+| Rollback | Not demonstrated; workflow rollback job was skipped |
+| Pod deletion/self-heal | Completed 11 Dec: deleted one Pod; 10 concurrent ALB `/healthz` calls returned HTTP 200; Deployment recovered to 2/2 Ready in 76 seconds. Raw output: `evidence/final-report/cli/24_pod_self_healing_drill.txt` |
 | Worker-node failure / zone failure | Not run; do not terminate a node before a recovery plan and remaining capacity are confirmed |
 | `systemctl`, `ss -tulpn`, SSM session evidence | Attach from NAT and DB instances; not captured in this report |
 
 ## 5. Load balancing and auto scaling
 
-The internet-facing ALB spans the two public subnets and currently listens on
-HTTP 80. It uses IP targets on port 8000 and checks `/readyz`. AWS currently
-reports both application Pod IP targets healthy. `/healthz` returned HTTP 200;
-`/readyz` returned HTTP 200 in 10.6 seconds during this check. Recent Kubernetes
-events show readiness timeouts, so sustained readiness is not yet demonstrated.
+The internet-facing ALB spans both public subnets, listens on HTTP 80, and checks /readyz against IP targets on port 8000. Latest target-health query showed both current Pod IPs healthy. The 08:47 sample returned two 200 and three 503 responses; a later 09:00 sample returned five 200 responses. Readiness still needs a longer sustained sample. HTTPS is not configured.
 
 Pod scaling is configured by the HPA at CPU 60%, with 2–4 replicas. Node capacity
 is a fixed two-node Spot group, so node scaling requires a documented manual
@@ -197,19 +177,10 @@ certificate attached to this ALB.
 ## 6. Storage
 
 The existing private bucket is
-`ci-akim-shakirov-7864-uploads-20261210134637422100000003`. Live AWS checks on
-11 December reported versioning `Enabled`, all four S3 Block Public Access
-settings `true`, and default SSE-S3 (`AES256`) encryption. The normal Terraform
-plan does not propose changing versioning. The lifecycle configuration is
-currently a pending plan addition; it has not been applied. The project policy
-archives older `items/` objects and expires noncurrent versions.
+`ci-akim-shakirov-7864-uploads-20261210134637422100000003`. Live AWS reads on 11 December confirm versioning `Enabled`, all four S3 Block Public Access settings `true`, and SSE-S3 (`AES256`) default encryption. `GetBucketLifecycleConfiguration` returned `NoSuchLifecycleConfiguration`; lifecycle is absent. A real presigned upload/download/expiry test remains unrecorded.
 
-Application code stores attachments in S3 and returns short-lived presigned
-downloads. The feature is implemented; a real upload/download/expiry test has
-not been attached. PostgreSQL data is on a separate encrypted 30 GiB gp3 EBS
-volume. A 14-day DLM snapshot policy is in Terraform but pending apply. NAT's
-8 GiB root volume is currently unencrypted and requires a separately reviewed
-replacement plan to correct; do not replace it as part of the database plan.
+Application code stores attachments in S3 and returns short-lived presigned downloads. Real upload/download/expiry is not yet tested. PostgreSQL data is on a separate encrypted 30 GiB gp3 EBS volume. DLM snapshot policy is not active. The two 20 GiB volumes created on 11 Dec are root disks attached to the two current EKS workers; they are not orphaned and must not be deleted. NAT root volume `vol-0ad7b2244a829b25c` is unencrypted. Terraform now requests an encrypted 8 GiB gp3 root volume, which requires a reviewed NAT replacement; it has not been applied.
+
 
 ## 7. Self-hosted database
 
@@ -217,9 +188,7 @@ PostgreSQL 15 is configured with a primary in `eu-central-1a` and a streaming
 replica in `eu-central-1b`. The replica bootstrap waits for the primary address
 and uses `pg_basebackup`; the primary configures `wal_level=replica`, WAL
 archiving to `s3://<bucket>/postgres/wal/`, and a 60-second archive timeout.
-Hourly physical and logical backup scripts write under `postgres/`; the
-retention code removes current and noncurrent S3 object versions after 14 days.
-DLM snapshots are scheduled daily with 14 retained snapshots in Terraform.
+Hourly physical and logical backup scripts are configured under `postgres/`; the retention code removes current and noncurrent S3 object versions after 14 days. Live S3 listing confirms physical base-backup and WAL objects through 11 Dec 04:36 UTC, but `postgres/logical/` is empty. A logical restore cannot yet be run. A DLM policy is present in Terraform but not deployed; no automatic DLM snapshots are being produced.
 
 The roles are:
 
@@ -230,22 +199,12 @@ The roles are:
 | `app_ro` | Read-only report access | Show INSERT/UPDATE/DELETE denied |
 | `replicator` | PostgreSQL replication protocol only | Show ordinary table writes denied |
 
-The active runtime uses a separate migration Job with migration-only credentials;
+The latest public GitHub Actions run (#8, `48699311473`) shows the schema-migration step completed successfully; no Job currently exists because the workflow deletes the prior Job before creating a new one. The active runtime uses a separate migration identity;
 the application does not receive the database admin secret. Password checking
 is configured for at least 15 characters, with no symbol requirement. The
-database hook is built from `passwordcheck.c`. **Live role/grant checks, weak
-password rejection in PostgreSQL, replication lag, and archive continuity have
-not been recorded.**
+database hook is built from `passwordcheck.c`. **Live role/grant checks, weak password rejection in PostgreSQL, replication lag, and archive continuity have not been recorded.** S3 currently contains physical base-backup and WAL objects, but the `postgres/logical/` prefix is empty; a logical restore cannot yet be run.
 
-The live Deployment still has the previous image/configuration: its ConfigMap
-does not set `AUTO_CREATE_SCHEMA`, whose application default is `true`. Existing
-tables let the current Pods start, but the runtime schema-creation path and the
-`app_rw` CREATE grant have not been tested together. The target migration Job
-must complete before switching the Deployment to `AUTO_CREATE_SCHEMA=false`.
-The live ConfigMap also still shows `APP_OWNER=Akim Shakirov (7864)`, which
-reflects the resource-prefix suffix rather than the student ID. Set the GitHub
-repository variable `APP_OWNER` to `Akim Shakirov (S23070455)` before the next
-deployment.
+The live ConfigMap in namespace internship-offers has AUTO_CREATE_SCHEMA=false and APP_OWNER=Akim Shakirov (S23070455). CI run 48699311473 completed schema migration and deployed the app. The live Deployment uses distinct application and database runtime Secrets, loaded by an init container through EKS Pod Identity; secret values were not queried. The migration Job has since been removed. Live role/grant tests and PostgreSQL weak-password rejection remain pending.
 
 Backups and replication are designed for a 15-minute RPO, but a design target
 is not measured evidence. Restore is operator-driven. Failover is manual:
@@ -261,15 +220,7 @@ proven.
 
 ## 8. Identity and secrets
 
-EC2 uses instance profiles and SSM Session Manager; the Kubernetes app uses
-EKS Pod Identity. The app-only DB secret and migration-only secret have been
-created and populated from the existing database secret using the local sync
-script; values were not printed. The app role policy now permits the app secret
-and app-only DB secret, and a separate migration role can read the migration
-secret. The currently deployed Pods still need a rollout with the new ARNs.
-Until that CI deployment completes, a restarted old Pod may still request the
-previous full DB secret and fail. Do not claim the live workload has completed
-the split until its new Pods are observed ready.
+EC2 uses instance profiles/SSM and the Kubernetes workload uses EKS Pod Identity. The app-only and migration-only Secrets Manager secrets have been deployed. The live app Deployment starts a secret-loader init container, and its current Pods are Ready; the runtime app does not receive the full database admin secret. Secret values were not printed or queried during evidence capture. A credential rotation drill remains pending.
 
 PostgreSQL bootstraps fetch the existing database secret through their instance
 role. Terraform references secret metadata and ARNs, not plaintext values.
@@ -290,38 +241,21 @@ performed.
 ## 9. Containers and CI/CD
 
 The application image is in ECR with immutable tags and scan-on-push enabled.
-The live Deployment uses `demo-20261210-215445`. The local workflow definition
-now includes lint/tests, dependency and secret scanning, Terraform validation,
-IaC/image scanning, ARM64 build, immutable ECR push, migration, deployment, and
-rollout wait; it uses GitHub OIDC and has a manual rollback job.
+The live Deployment uses immutable tag `81cd89033d090b0024b4ad2845cb6e64b8e212ca`; the running image digest is `sha256:b71cac488822aa1a4c1033446861913353ac821498208e7a90d891bad9cff7d0`. The workflow runs lint/tests, dependency and full-history secret scans, Terraform/IaC/image scans, ARM64 build/push, migration, Kubernetes deployment, and rollout wait using GitHub OIDC.
 
-The latest full workflow, [run 48694244026](https://github.com/EQZD/css4005-final-project/actions/runs/48694244026),
-passed quality, Gitleaks, dependency audit, Terraform validation, Trivy IaC scan,
-ARM64 build, and image scan. After the GitHub OIDC role and repository variables
-were configured, Docker initially received HTTP 403 on an ECR manifest `HEAD`.
-The cause was the missing repository-scoped `ecr:BatchGetImage` permission; it
-has since been added to the Terraform policy and applied. A retry published
-immutable image tag `66de18606f31774cdd4b36dbde06dd44c396fc07`, confirmed in ECR.
-The deploy job checked out the repository and applied the rendered ConfigMap,
-but the schema migration failed because the primary had no `pg_hba.conf` entry
-for `admin` from the EKS app subnets. Two SCRAM rules were added to the live
-primary and verified loaded; the Terraform bootstrap now carries the same rules.
-The migration and rollout still need a fresh pushed commit and successful run.
-Earlier runs 48689129688 and
-48687624121 failed the IaC scan before the path-scoped AWS-0104 exception was
-added.
+The latest full workflow, [run 48699311473](https://github.com/EQZD/css4005-final-project/actions/runs/48699311473), completed with `success` on commit `81cd89033d090b0024b4ad2845cb6e64b8e212ca`. The quality/secrets, ARM64 build/image scan, and publish/deploy jobs all succeeded. The deploy step completed the schema migration and rollout. The rollback job was skipped; no rollback drill is claimed. Earlier failures were fixed: the GitHub OIDC role received repo-scoped `ecr:BatchGetImage`, and PostgreSQL `pg_hba.conf` now allows the migration role from the app subnets. The Terraform bootstrap template includes these HBA rules.
 
 ## 10. Security checks — findings table
 
 | Check | Tool / evidence | Finding | Severity | Status |
 |---|---|---|---|---|
-| Secret scan | Gitleaks in run 48689700012 | Full history scan passed | High | Passed |
-| Image scan | Trivy ARM64 image scan in run 48689700012 | Critical vulnerability scan passed | Medium | Passed |
-| IaC scan | Trivy config scan in run 48689700012 | Passed with a path-scoped, expiring AWS-0104 exception for required NAT egress in `deploy/aws/terraform/main.tf` | Medium | Passed with documented exception |
+| Secret scan | Gitleaks in run 48699311473 | Full history scan passed | High | Passed |
+| Image scan | Trivy ARM64 image scan in run 48699311473 | Critical vulnerability scan passed | Medium | Passed |
+| IaC scan | Trivy config scan in run 48699311473 | Passed with a path-scoped, expiring AWS-0104 exception for required NAT egress in `deploy/aws/terraform/main.tf` | Medium | Passed with documented exception |
 | Password policy | App code/test and PostgreSQL hook source | Runtime DB rejection and role actions not tested | Medium | Partial |
-| Network review | Terraform SG/NACL definitions and refreshed plan | NAT port 80 is still open in AWS; plan proposes removing it. EKS API allows `0.0.0.0/0` | High | Open |
-| Storage review | Live S3 API checks | Bucket private and SSE-S3; NAT root EBS unencrypted; lifecycle still planned | High | Partial |
-| IAM review | EKS app Terraform apply and Secrets Manager version metadata | App role policy now grants only the application secret and app-only DB secret; runtime and migration split secrets have AWSCURRENT versions. App rollout with these ARNs is still pending. | High | Partial |
+| Network review | Live SG/NACL APIs and Terraform targeted apply | NAT TCP/80 closed; EKS public API restricted to 178.88.24.205/32 | High | Network restrictions updated; DB reachability tests pending |
+| Storage review | S3/EBS Describe APIs | BPA and SSE-S3 enabled; lifecycle absent; NAT root EBS unencrypted | High | Open / partial |
+| IAM review | EKS extension and live Pod spec | App and migration use separate Pod Identity roles and Secrets Manager ARNs; current app Pods are Ready. Rotation and policy-denial tests remain pending. | High | Partial |
 | TLS | ALB listener and Ingress | HTTP only; no ACM certificate/domain | High for production; accepted for demo only if documented | Open |
 
 ## 11. Infrastructure as Code
@@ -346,39 +280,22 @@ is planned for destruction. Do not apply the whole plan until its DB user-data
 and cleanup actions have been reviewed separately.
 
 `terraform fmt -check -recursive`, root `terraform validate`, and EKS stack
-`terraform validate` pass locally. The EKS extension stack was applied on 11 Dec
-2026: 20 resources added, one app IAM policy updated, and zero resources
-destroyed. This created the GitHub OIDC deploy role and EKS access entry, two
-split-secret metadata resources, migration Pod Identity, CloudWatch observability,
-four alarms, dashboard, SNS topic, and email subscription. The root Terraform
-stack and its state were not applied or changed by this operation.
+The EKS extension stack was applied on 11 Dec 2026: 20 resources added, one app IAM policy updated, zero destroyed. It created GitHub OIDC, EKS access entry, split-secret resources, migration Pod Identity, CloudWatch observability, alarms, dashboard, SNS topic and subscription. The $15 monthly Budget and 50/80/100% thresholds are live; SNS email remains PendingConfirmation. A later targeted root Terraform apply changed only NAT SG to remove public TCP/80 (0 add, 1 change, 0 destroy). EKS API CIDR was restricted by AWS CLI to current client /32; this setting is not managed by root Terraform.
 
 ## 12. Monitoring and logging
 
-Metrics Server is live and `metrics.k8s.io` is available; the last observed HPA
-reading was `3%/60%`. Application JSON logging, request IDs, `/metrics`, a
-ServiceMonitor, and ADOT injection are configured. The CloudWatch Observability
-add-on, dashboard, and four EKS alarms (5xx >10/min, unhealthy targets, p95 >1
-second, worker CPU >80%) have been created. The SNS email subscription is still
-`PendingConfirmation`; confirm it from the AWS subscription email. No alarm has
-been shown firing and resolving, and no saved request-ID query or trace screenshot
-is attached. The root stack's PostgreSQL replication-lag dashboard/alarm remain
-unapplied.
+Metrics Server is live and metrics.k8s.io is available; latest HPA was 2%/60%. Three ALB alarms are currently OK. Two obsolete CPU alarms tied to replaced workers were removed. SNS email remains PendingConfirmation. The application dashboard exists, but its CPU widget still references the old worker IDs. A request-ID query definition exists but its literal filter needs correction; the application log group currently reports 0 stored bytes. No replication-lag dashboard/alarm is deployed.
 
 ## 13. High availability, Well-Architected and cost
 
 ### Availability and drills
 
-The app has two replicas across two AZs, the ALB has two healthy Pod targets,
-and PostgreSQL has a primary/replica design across two AZs. The NAT instance,
-EKS API endpoint configuration, and database failover procedure remain
-availability/security risks. No zone-failure, DB restore, DB failover, HPA
-load, pod deletion, or node failure drill has been completed and timed.
+Latest live snapshot has two app replicas across two AZs and two healthy ALB targets. A Pod self-healing drill completed: one Pod was deleted, ten ALB `/healthz` checks remained HTTP 200, and the Deployment returned to 2/2 Ready in 76 seconds. DB restore/failover, HPA load, node drain, and zone-failure drills remain unrun. NAT remains a single point of failure; EKS public API is restricted to current client /32 and needs updating if that address changes.
 
 ### Well-Architected review
 
-- **Operational excellence:** Terraform, runbooks, CI workflow, and health endpoints exist. Attach a green run for the latest commit and drill logs.
-- **Security:** private DB subnets, no SSH, IMDSv2, encrypted DB disks, Pod Identity, Secrets Manager, non-root Pods, and scoped S3 IAM are configured. Close NAT port 80, restrict the EKS public endpoint, encrypt NAT root storage, configure HTTPS, and attach scan results.
+- **Operational excellence:** Terraform, runbooks, CI workflow, and health endpoints exist. CI run 48699311473 is green; required drill logs are still missing.
+- **Security:** private DB subnets, no SSH, IMDSv2, encrypted DB data disks, Pod Identity, Secrets Manager, non-root Pods, and scoped S3 IAM are configured. NAT public TCP/80 is closed and EKS API CIDR is restricted. NAT root EBS remains unencrypted; HTTPS and more evidence remain outstanding.
 - **Reliability:** multi-AZ app replicas, ALB targets, PostgreSQL replica, WAL archiving, and HPA are configured. Measured recovery drills and stable readiness remain missing.
 - **Performance efficiency:** Graviton/ARM64 workers, CPU requests/limits, HPA 60%, and Spot capacity reduce cost. Run a load test and verify S3/readiness latency after the gateway endpoint is applied.
 - **Cost optimization:** one shared NAT, Spot workers, S3 lifecycle and short demo windows reduce cost. EKS is above the $15 cap when left on; shut down or remove billable demo resources after evidence collection.
@@ -405,11 +322,8 @@ to [AWS VPC documentation](https://docs.aws.amazon.com/vpc/latest/privatelink/ga
 | S3 | Storage, requests, lifecycle transition/retrieval, and transfer charges |
 | Actual spend | Cost Explorer showed $0.00 for 1–10 Dec; attach final project-period export |
 
-Three cost controls are implemented or documented: a single shared NAT instance,
-Spot EKS workers, and short demo windows with teardown. S3 lifecycle and a
-$15 budget alert are defined but pending root-stack Terraform apply. The EKS
-extension stack now includes CloudWatch monitoring resources. Teardown has not
-been performed because the live platform is needed for the defense.
+Three cost controls are implemented or documented: shared NAT, Spot EKS workers, and short demo windows. The $15 Budget and threshold notifications are live; SNS email confirmation is pending. S3 lifecycle is absent. CloudWatch resources exist; alarm firing/resolution has not been demonstrated. The existing dashboard needs its CPU widget updated to current workers before screenshot. Teardown has not been performed.
+The $15 Budget and thresholds are live; SNS confirmation remains pending. The EKS extension stack includes CloudWatch resources. Teardown has not been performed because the live platform is needed for the defense.
 
 ## 14. Reflection
 
@@ -417,9 +331,7 @@ The hardest issue encountered so far was NAT bootstrap failure from memory
 pressure on `t4g.nano`. The OOM log showed `dnf` being killed before NAT
 forwarding was configured. The NAT was moved to `t4g.small`, and its bootstrap
 was reduced to the required packages with a systemd service to restore
-forwarding rules. A separate S3 readiness latency issue was then traced to a
-synchronous bucket check on the NAT path; a scoped Gateway Endpoint and bounded
-health-check client are now prepared in code.
+The bounded/cached S3 check is in the live image, but the latest sample returned 3 of 5 readiness checks as 503; stable readiness has not been demonstrated.
 
 For a future iteration, I would separate network, database, and application
 state into independently reviewable stacks earlier, protect state with a
@@ -432,36 +344,60 @@ Python, and the OpenAI Codex assistant for code review, implementation support,
 and report drafting. I will verify the final wording and explain each design
 decision and script during the defense.
 
-## Evidence appendix — captured observations
+## Evidence appendix - live CLI/API output and architecture diagram
 
-Commands were read-only and run on 11 December 2026 unless stated otherwise.
+The cli directory preserves raw command/API text outputs. Eleven genuine user-captured terminal, AWS Console, and GitHub screenshots are included; generated terminal cards are not presented as screen captures.
 
-```text
-EKS: ci-akim-eks — ACTIVE — Kubernetes 1.37
-EKS API endpoint: public; publicAccessCidrs = 0.0.0.0/0
-Managed node group: ci-akim-shakirov-7864-app-spot
-EKS app workers: m7g.medium in eu-central-1a; c7g.medium in eu-central-1b
-Application Pods: 2/2 Running, one in each app AZ
-HPA: CPU 3%/60%; min 2; max 4; replicas 2
-PDB: minAvailable 1; allowed disruptions 1
-metrics.k8s.io APIService: Available=True
-ALB targets: 10.126.12.220:8000 healthy; 10.126.11.105:8000 healthy
-/healthz: HTTP 200
-/readyz: HTTP 200 in 10.58 seconds; db=true; storage=true
-Recent Kubernetes events: readiness probe timeouts on both app Pods
-S3 bucket: versioning Enabled; Block Public Access all true; SSE-S3 AES256
-PostgreSQL EC2: primary 10.126.21.55 in AZ-a; replica 10.126.22.104 in AZ-b
-NAT EC2: 10.126.1.92, t4g.small; root gp3 8 GiB unencrypted
-Cost Explorer: USD 0.00 reported for 1–10 Dec 2026 (data may lag)
-```
+### Architecture diagram
 
-### Evidence still required before final PDF/submission
+![Current AWS architecture; system capacity node remains in DB subnet](evidence/final-report/architecture-diagram.png)
 
-- Add screenshots/outputs for the network route/SG/NACL tables, SSM sessions, and DB port denial tests.
-- Confirm the EKS system node no longer occupies a DB subnet, or justify its placement.
-- Apply only a reviewed plan; verify the S3 endpoint removes S3 traffic from NAT and `/readyz` remains consistently fast.
-- Record presigned attachment download and expiry, lifecycle JSON, snapshot dates, DB role denials, weak-password rejection, replication lag, and S3 WAL/backup listing.
-- Run and time restore, failover, pod/node/zone failure, HPA/load, rollout, and rollback drills.
-- Capture CloudWatch dashboards, four alarms, one firing/resolving notification, centralized logs, and request-ID trace/query.
-- Run the current pushed CI workflow with secret/dependency/IaC/image scans and deployment; attach the actual run and immutable image digest.
-- Restrict the EKS API CIDRs, correct NAT root EBS encryption through a separately reviewed replacement, configure HTTPS if a certificate/domain is available, confirm the budget email subscription, and attach final Cost Explorer output and teardown evidence.
+This illustration reflects the current observation: two app Pods on app-subnet workers, the EKS Auto Mode system node in DB subnet B, PostgreSQL primary/replica, shared NAT, and public ALB. It is an architecture diagram, not a screenshot.
+
+\n\n\n\n### Captured screenshots
+
+![Screenshot 2: corrected PowerShell readiness sample; the first attempt had a syntax error, the corrected run returned 5/5 HTTP 200](evidence/final-report/screenshots/Screenshot_2.png)
+
+![Screenshot 3: EKS endpoint restricted to the current operator /32; cluster subnet IDs are visible](evidence/final-report/screenshots/Screenshot_3.png)
+
+![Screenshot 4: ALB target group health output; the raw CLI capture lists both targets](evidence/final-report/screenshots/Screenshot_4.png)
+
+![Screenshot 5: S3 versioning, public access block, encryption, CloudWatch alarms, and the $15 Budget](evidence/final-report/screenshots/Screenshot_5.png)
+
+![Screenshot 6: successful GitHub Actions run 8; rollback job was skipped](evidence/final-report/screenshots/Screenshot_6.png)
+
+![Screenshot 7: EKS console workload status overview](evidence/final-report/screenshots/Screenshot_7.png)
+
+![Screenshot 8: EKS cluster active on Kubernetes 1.37 with three nodes](evidence/final-report/screenshots/Screenshot_8.png)
+
+![Screenshot 9: EC2 instance list; one older worker is terminated and current NAT, database, and app nodes are listed](evidence/final-report/screenshots/Screenshot_9.png)
+
+![Screenshot 10: EBS volume and snapshot list; the console shows no default DLM policy](evidence/final-report/screenshots/Screenshot_10.png)
+
+![Screenshot 11: AWS Security Groups list; detailed rule output remains in CLI evidence](evidence/final-report/screenshots/Screenshot_11.png)
+
+![Screenshot 12: active internet-facing ALB spanning two Availability Zones](evidence/final-report/screenshots/Screenshot_12.png)
+
+### Latest live observations
+
+- Application namespace: internship-offers; Deployment 2/2, Pods in AZ-a and AZ-b.
+- HPA CPU 2%/60%, min 2, max 4; PDB minAvailable 1; metrics API available.
+- APP_OWNER is Akim Shakirov (S23070455); AUTO_CREATE_SCHEMA=false. The app init container reads separate runtime Secrets; no secret value was queried.
+- Both ALB Pod targets were healthy. The 08:47 /readyz sample returned 2 HTTP 200 and 3 HTTP 503 (cli/23_readyz_current.txt); a later PowerShell capture at about 09:00 returned 5/5 HTTP 200.
+- NAT public TCP/80 is closed. EKS public API CIDR is 178.88.24.205/32; update it if the operator public IP changes.
+- The $15 Budget and thresholds are configured. SNS email remains PendingConfirmation until the owner clicks AWS confirmation.
+- NAT root EBS remains unencrypted; remediation requires a reviewed NAT replacement.
+
+### Screenshot evidence
+
+Still capture: Kubernetes nodes/pods and HPA; detailed SG rules; route tables and NACL; SSM sessions; public-tier DB port-denial test; SNS confirmation; dashboard after updating its stale CPU widget; lifecycle/DLM evidence; DB role, replication, restore and failover drills. Raw command output is in cli/.
+
+## Evidence still required before submission
+
+- **Networking/compute:** SSM session, `systemctl` and `ss -tulpn` from NAT and DB; public-tier TCP/5432 denial test. Workstation probe to NAT public IP on 5432 returned False; DB nodes have no public IP. Route/SG/DB NACL facts have been queried, but detail screenshots are still needed.
+- **Security:** private DB subnets, no SSH, IMDSv2, encrypted DB data disks, Pod Identity, Secrets Manager, non-root Pods, and scoped S3 IAM are configured. NAT public TCP/80 is closed and EKS API CIDR is restricted. NAT root EBS remains unencrypted; HTTPS and more evidence remain outstanding.
+- **Storage:** active lifecycle policy/JSON, presigned upload/download/expiry, DLM snapshot dates/list, final Cost Explorer export.
+- **Database R7:** live role/grant denials, PostgreSQL weak-password rejection, replication lag, WAL/backup object listing, restore test and timed failover. RPO 15 min/RTO 30 min are targets, not measured results.
+- **Kubernetes/HA:** rollback, node/zone failure, load test and HPA scale-out/scale-in graphs. Pod kill/self-healing completed: 10/10 health requests returned 200; recovery to 2/2 took 76 seconds. Latest deploy succeeded; rollback job skipped.
+- **Identity/monitoring:** secret rotation, SNS email confirmation, alarm firing/resolving proof, repair the saved request-ID query filter, update the dashboard CPU widget to current workers, database replication-lag dashboard/alarm. Current application Logs group has 0 stored bytes.
+- **IaC/cost/submission:** root plan not applied; no destroy/apply rebuild timing, remote state lock, 24/7 Pricing Calculator estimate, final spend, budget email confirmation, teardown proof, or demo video.

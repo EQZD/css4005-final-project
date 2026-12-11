@@ -1,0 +1,15 @@
+06_rollout_history
+CAPTURED=2026-12-11T08:19:24+05:00
+COMMAND=kubectl --context ci-akim-eks -n internship-offers rollout history deployment/internship-offers
+EXIT=0
+========================================================================================
+deployment.apps/internship-offers 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+4         <none>
+5         <none>
+6         <none>
+7         <none>
+

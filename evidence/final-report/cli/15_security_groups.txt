@@ -1,0 +1,3 @@
+﻿Captured 2026-12-11T09:00:26.3110029+05:00
+Command: aws ec2 describe-security-groups nat-sg ingress
+[     {         "Name": "ci-akim-shakirov-7864-nat-sg",         "Ingress": [             {                 "Protocol": "-1",                 "From": null,                 "To": null,                 "CIDRs": [                     "10.126.12.0/24",                     "10.126.21.0/24",                     "10.126.22.0/24",                     "10.126.11.0/24"                 ],                 "SourceSGs": []             }         ]     } ]

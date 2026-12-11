@@ -1,0 +1,7 @@
+07_ingress
+CAPTURED=2026-12-11T08:19:27+05:00
+COMMAND=kubectl --context ci-akim-eks -n internship-offers get ingress -o wide
+EXIT=0
+========================================================================================
+NAME                CLASS   HOSTS   ADDRESS                                                                      PORTS   AGE
+internship-offers   alb     *       k8s-internsh-internsh-69efbdb131-1905220033.eu-central-1.elb.amazonaws.com   80      4h38m

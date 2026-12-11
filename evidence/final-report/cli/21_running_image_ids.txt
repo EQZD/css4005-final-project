@@ -1,0 +1,7 @@
+21_running_image_ids
+CAPTURED=2026-12-11T08:19:30+05:00
+COMMAND=kubectl --context ci-akim-eks -n internship-offers get pods -o json
+EXIT=0
+========================================================================================
+internship-offers-6df5d4dfc7-nlzvm  804297435531.dkr.ecr.eu-central-1.amazonaws.com/ci-akim-shakirov-7864/internship-offers@sha256:b71cac488822aa1a4c1033446861913353ac821498208e7a90d891bad9cff7d0  ready=True
+internship-offers-6df5d4dfc7-td8lc  804297435531.dkr.ecr.eu-central-1.amazonaws.com/ci-akim-shakirov-7864/internship-offers@sha256:b71cac488822aa1a4c1033446861913353ac821498208e7a90d891bad9cff7d0  ready=True

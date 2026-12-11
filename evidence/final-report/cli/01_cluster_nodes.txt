@@ -1,0 +1,7 @@
+﻿Captured 2026-12-11T09:00:26.2062502+05:00
+Command: kubectl get nodes -L topology.kubernetes.io/zone
+NAME                                             STATUS   ROLES    AGE     VERSION               ZONE
+i-02431405e0b7f3ed2                              Ready    <none>   6h39m   v1.37.1-eks-577a51e   eu-central-1b
+ip-10-126-11-163.eu-central-1.compute.internal   Ready    <none>   57m     v1.37.3-eks-8ea3626   eu-central-1a
+ip-10-126-12-132.eu-central-1.compute.internal   Ready    <none>   129m    v1.37.3-eks-8ea3626   eu-central-1b
+

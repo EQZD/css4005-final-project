@@ -1,0 +1,6 @@
+﻿Captured 2026-12-11T09:00:29.6259420+05:00
+Budget notifications:
+[     {         "Type": "ACTUAL",         "Operator": "GREATER_THAN",         "Threshold": 100.0     },     {         "Type": "ACTUAL",         "Operator": "GREATER_THAN",         "Threshold": 50.0     },     {         "Type": "ACTUAL",         "Operator": "GREATER_THAN",         "Threshold": 80.0     } ]
+Budget subscriber types at 80%:
+[]
+SNS email confirmation: PendingConfirmation (confirmed separately; endpoint redacted).

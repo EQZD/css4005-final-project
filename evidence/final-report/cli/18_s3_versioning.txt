@@ -1,0 +1,8 @@
+18_s3_versioning
+CAPTURED=2026-12-11T08:04:50+05:00
+COMMAND=aws s3api get-bucket-versioning --bucket ci-akim-shakirov-7864-uploads-20261210134637422100000003 --region eu-central-1 --profile terraform
+EXIT=0
+========================================================================================
+{
+    "Status": "Enabled"
+}

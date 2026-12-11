@@ -1,0 +1,137 @@
+17_db_nacl
+CAPTURED=2026-12-11T08:04:44+05:00
+COMMAND=aws ec2 describe-network-acls --region eu-central-1 --profile terraform --filters Name=vpc-id,Values=vpc-0fab1a08d94e56054 --query NetworkAcls[].{Id:NetworkAclId,Default:IsDefault,Subnets:Associations[].SubnetId,Entries:Entries[].{Egress:Egress,Rule:RuleNumber,Proto:Protocol,Action:RuleAction,Cidr:CidrBlock,From:PortRange.From,To:PortRange.To}} --output json
+EXIT=0
+========================================================================================
+[
+    {
+        "Id": "acl-011ccb348f67a3cac",
+        "Default": false,
+        "Subnets": [
+            "subnet-00c7177ef6b7c5c99",
+            "subnet-0d624022e91d52376"
+        ],
+        "Entries": [
+            {
+                "Egress": true,
+                "Rule": 100,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "10.126.0.0/16",
+                "From": 5432,
+                "To": 5432
+            },
+            {
+                "Egress": true,
+                "Rule": 110,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "10.126.0.0/16",
+                "From": 1024,
+                "To": 65535
+            },
+            {
+                "Egress": true,
+                "Rule": 120,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "0.0.0.0/0",
+                "From": 443,
+                "To": 443
+            },
+            {
+                "Egress": true,
+                "Rule": 32767,
+                "Proto": "-1",
+                "Action": "deny",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            },
+            {
+                "Egress": false,
+                "Rule": 100,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "10.126.0.0/16",
+                "From": 5432,
+                "To": 5432
+            },
+            {
+                "Egress": false,
+                "Rule": 110,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "10.126.0.0/16",
+                "From": 1024,
+                "To": 65535
+            },
+            {
+                "Egress": false,
+                "Rule": 120,
+                "Proto": "6",
+                "Action": "allow",
+                "Cidr": "0.0.0.0/0",
+                "From": 1024,
+                "To": 65535
+            },
+            {
+                "Egress": false,
+                "Rule": 32767,
+                "Proto": "-1",
+                "Action": "deny",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            }
+        ]
+    },
+    {
+        "Id": "acl-06b5db25047f2d261",
+        "Default": true,
+        "Subnets": [
+            "subnet-04f44ab1f49e4cb74",
+            "subnet-06839dd35e11afbd4",
+            "subnet-0874dfd657fb23a6d",
+            "subnet-0937dee30b3c0ef74"
+        ],
+        "Entries": [
+            {
+                "Egress": true,
+                "Rule": 100,
+                "Proto": "-1",
+                "Action": "allow",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            },
+            {
+                "Egress": true,
+                "Rule": 32767,
+                "Proto": "-1",
+                "Action": "deny",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            },
+            {
+                "Egress": false,
+                "Rule": 100,
+                "Proto": "-1",
+                "Action": "allow",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            },
+            {
+                "Egress": false,
+                "Rule": 32767,
+                "Proto": "-1",
+                "Action": "deny",
+                "Cidr": "0.0.0.0/0",
+                "From": null,
+                "To": null
+            }
+        ]
+    }
+]

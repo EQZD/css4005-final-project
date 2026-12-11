@@ -1,0 +1,21 @@
+CSS4005 Pod self-healing and availability probe
+Start: 2026-12-11T09:37:30.5738558+05:00
+Initial ready: 2/2
+Deleting one pod: internship-offers-6df5d4dfc7-nlzvm, IP 10.126.12.106, node ip-10-126-12-132.eu-central-1.compute.internal
+Concurrent ALB /healthz samples:
+2026-12-11T09:37:33.5061844+05:00 HTTP 200
+2026-12-11T09:37:35.0047524+05:00 HTTP 200
+2026-12-11T09:37:36.1306482+05:00 HTTP 200
+2026-12-11T09:37:37.2593405+05:00 HTTP 200
+2026-12-11T09:37:38.3900001+05:00 HTTP 200
+2026-12-11T09:37:39.5122344+05:00 HTTP 200
+2026-12-11T09:37:40.6461633+05:00 HTTP 200
+2026-12-11T09:37:41.7822629+05:00 HTTP 200
+2026-12-11T09:37:42.9242871+05:00 HTTP 200
+2026-12-11T09:37:44.0668993+05:00 HTTP 200
+End: 2026-12-11T09:38:46.5224946+05:00
+Final ready: 2/2
+Final pods:
+NAME                                 READY   STATUS    RESTARTS   AGE   IP              NODE                                             NOMINATED NODE   READINESS GATES
+internship-offers-6df5d4dfc7-rcj7p   1/1     Running   0          75s   10.126.12.125   ip-10-126-12-132.eu-central-1.compute.internal   <none>           <none>
+internship-offers-6df5d4dfc7-td8lc   1/1     Running   0          92m   10.126.11.52    ip-10-126-11-163.eu-central-1.compute.internal   <none>           <none>

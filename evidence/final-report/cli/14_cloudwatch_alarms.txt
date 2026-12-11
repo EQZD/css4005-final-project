@@ -1,0 +1,42 @@
+14_cloudwatch_alarms
+CAPTURED=2026-12-11T08:00:04+05:00
+COMMAND=aws cloudwatch describe-alarms --region eu-central-1 --profile terraform --query MetricAlarms[].{Name:AlarmName,State:StateValue,Threshold:Threshold,Metric:MetricName,Namespace:Namespace} --output json
+EXIT=0
+========================================================================================
+[
+    {
+        "Name": "ci-akim-shakirov-7864-alb-5xx-per-minute",
+        "State": "OK",
+        "Threshold": 10.0,
+        "Metric": "HTTPCode_Target_5XX_Count",
+        "Namespace": "AWS/ApplicationELB"
+    },
+    {
+        "Name": "ci-akim-shakirov-7864-alb-p95-latency",
+        "State": "OK",
+        "Threshold": 1.0,
+        "Metric": "TargetResponseTime",
+        "Namespace": "AWS/ApplicationELB"
+    },
+    {
+        "Name": "ci-akim-shakirov-7864-alb-unhealthy-targets",
+        "State": "OK",
+        "Threshold": 0.0,
+        "Metric": "UnHealthyHostCount",
+        "Namespace": "AWS/ApplicationELB"
+    },
+    {
+        "Name": "ci-akim-shakirov-7864-i08ac700976f330cc7-cpu-over-80",
+        "State": "OK",
+        "Threshold": 80.0,
+        "Metric": "CPUUtilization",
+        "Namespace": "AWS/EC2"
+    },
+    {
+        "Name": "ci-akim-shakirov-7864-i0b86020d51d6f07da-cpu-over-80",
+        "State": "OK",
+        "Threshold": 80.0,
+        "Metric": "CPUUtilization",
+        "Namespace": "AWS/EC2"
+    }
+]

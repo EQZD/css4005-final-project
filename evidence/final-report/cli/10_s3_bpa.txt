@@ -1,0 +1,13 @@
+10_s3_bpa
+CAPTURED=2026-12-11T08:00:04+05:00
+COMMAND=aws s3api get-public-access-block --bucket ci-akim-shakirov-7864-uploads-20261210134637422100000003 --region eu-central-1 --profile terraform
+EXIT=0
+========================================================================================
+{
+    "PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": true,
+        "IgnorePublicAcls": true,
+        "BlockPublicPolicy": true,
+        "RestrictPublicBuckets": true
+    }
+}

@@ -1,0 +1,82 @@
+16_route_tables
+CAPTURED=2026-12-11T08:04:37+05:00
+COMMAND=aws ec2 describe-route-tables --region eu-central-1 --profile terraform --filters Name=vpc-id,Values=vpc-0fab1a08d94e56054 --query RouteTables[].{Id:RouteTableId,Subnets:Associations[].SubnetId,Routes:Routes[].{Cidr:DestinationCidrBlock,Gateway:GatewayId,Instance:InstanceId,State:State}} --output json
+EXIT=0
+========================================================================================
+[
+    {
+        "Id": "rtb-09b0c94df8359d444",
+        "Subnets": [
+            "subnet-0d624022e91d52376",
+            "subnet-00c7177ef6b7c5c99"
+        ],
+        "Routes": [
+            {
+                "Cidr": "10.126.0.0/16",
+                "Gateway": "local",
+                "Instance": null,
+                "State": "active"
+            },
+            {
+                "Cidr": "0.0.0.0/0",
+                "Gateway": null,
+                "Instance": "i-0a8da59d8380b35fa",
+                "State": "active"
+            }
+        ]
+    },
+    {
+        "Id": "rtb-0b8270c8ff1e11fab",
+        "Subnets": [],
+        "Routes": [
+            {
+                "Cidr": "10.126.0.0/16",
+                "Gateway": "local",
+                "Instance": null,
+                "State": "active"
+            }
+        ]
+    },
+    {
+        "Id": "rtb-0dc5278a4293d03e8",
+        "Subnets": [
+            "subnet-0937dee30b3c0ef74",
+            "subnet-06839dd35e11afbd4"
+        ],
+        "Routes": [
+            {
+                "Cidr": "10.126.0.0/16",
+                "Gateway": "local",
+                "Instance": null,
+                "State": "active"
+            },
+            {
+                "Cidr": "0.0.0.0/0",
+                "Gateway": null,
+                "Instance": "i-0a8da59d8380b35fa",
+                "State": "active"
+            }
+        ]
+    },
+    {
+        "Id": "rtb-0cee97a02083d6f59",
+        "Subnets": [
+            "subnet-0874dfd657fb23a6d",
+            "subnet-04f44ab1f49e4cb74"
+        ],
+        "Routes": [
+            {
+                "Cidr": "10.126.0.0/16",
+                "Gateway": "local",
+                "Instance": null,
+                "State": "active"
+            },
+            {
+                "Cidr": "0.0.0.0/0",
+                "Gateway": "igw-0b8c18700bbaa38bf",
+                "Instance": null,
+                "State": "active"
+            }
+        ]
+    }
+]

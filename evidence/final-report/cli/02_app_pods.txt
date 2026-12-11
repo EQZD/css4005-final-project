@@ -1,0 +1,6 @@
+﻿Captured 2026-12-11T09:00:26.2333224+05:00
+Command: kubectl get pods -n internship-offers -o wide
+NAME                                 READY   STATUS    RESTARTS   AGE   IP              NODE                                             NOMINATED NODE   READINESS GATES
+internship-offers-6df5d4dfc7-nlzvm   1/1     Running   0          77m   10.126.12.106   ip-10-126-12-132.eu-central-1.compute.internal   <none>           <none>
+internship-offers-6df5d4dfc7-td8lc   0/1     Running   0          54m   10.126.11.52    ip-10-126-11-163.eu-central-1.compute.internal   <none>           <none>
+

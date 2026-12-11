@@ -1,0 +1,7 @@
+04_metrics_api
+CAPTURED=2026-12-11T08:19:18+05:00
+COMMAND=kubectl --context ci-akim-eks get apiservice v1beta1.metrics.k8s.io
+EXIT=0
+========================================================================================
+NAME                     SERVICE                      AVAILABLE   AGE
+v1beta1.metrics.k8s.io   kube-system/metrics-server   True        6h10m
