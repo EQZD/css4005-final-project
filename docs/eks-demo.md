@@ -77,7 +77,7 @@ actual name/student ID and the immutable image tag:
 
 ```powershell
 ./scripts/deploy-eks.ps1 `
-  -AppOwner 'Your Name (Student ID)' `
+  -AppOwner 'Akim Shakirov (S23070455)' `
   -ImageTag 'demo-YYYYMMDD-HHMMSS'
 ```
 
@@ -101,7 +101,7 @@ or place passwords in variables or Actions secrets.
 | `ECR_REPOSITORY_URI` | Terraform output `ecr_repository_url` |
 | `EKS_CLUSTER_NAME` | `ci-akim-eks` |
 | `UPLOADS_BUCKET_NAME` | M2 output `uploads_bucket_name` |
-| `APP_OWNER` | Presenter name and student ID |
+| `APP_OWNER` | `Akim Shakirov (S23070455)` |
 | `APP_SECRET_ARN` | M2 output `application_secret_arn` |
 | `APP_DB_SECRET_ARN` | EKS output `app_database_runtime_secret_arn` |
 | `APP_MIGRATION_SECRET_ARN` | EKS output `app_database_migration_secret_arn` |

@@ -71,7 +71,7 @@ secrets are mounted).
 | `STORAGE_BACKEND` | no | `local` · `s3` · `gcs` | Where attachments go. |
 | `BUCKET` | for s3/gcs | `ivanov-230103-files` | Bucket name (or a folder for `local`). |
 | `APP_NAME` | no | `campus-app` | Shown on the home page. |
-| `APP_OWNER` | no | `Ivanov Ivan (230103001)` | **Put your name and ID here.** Shown on `/` and `/info`. |
+| `APP_OWNER` | no | `Akim Shakirov (S23070455)` | Shown on `/` and `/info`. |
 | `APP_VERSION`, `GIT_SHA` | no | set by your CI | Shown on `/info`; useful to prove which release is running. |
 | `LOG_LEVEL`, `LOG_FORMAT` | no | `INFO`, `json` | Logging. Keep JSON in production. |
 | `PASSWORD_MIN_LENGTH` | no | `15` | Used by the password checker; symbols are not required by this variant. |

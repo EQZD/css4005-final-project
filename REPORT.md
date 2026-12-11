@@ -8,8 +8,8 @@ not been run. Do not submit the remaining `[EVIDENCE REQUIRED]` items as proven.
 
 | Field | Value |
 |---|---|
-| Student | Akim Shakirov (the live app owner is `Akim Shakirov (7864)`; confirm the official student ID) |
-| Course / stream | CSS4005 — confirm ENG-1 or ENG-2 |
+| Student | Akim Shakirov — S23070455 |
+| Course / stream | CSS4005-ENG-2 |
 | Track | AWS, own account |
 | Region / zones | `eu-central-1`; `eu-central-1a`, `eu-central-1b` |
 | Repository | <https://github.com/EQZD/css4005-final-project> |
@@ -242,6 +242,10 @@ does not set `AUTO_CREATE_SCHEMA`, whose application default is `true`. Existing
 tables let the current Pods start, but the runtime schema-creation path and the
 `app_rw` CREATE grant have not been tested together. The target migration Job
 must complete before switching the Deployment to `AUTO_CREATE_SCHEMA=false`.
+The live ConfigMap also still shows `APP_OWNER=Akim Shakirov (7864)`, which
+reflects the resource-prefix suffix rather than the student ID. Set the GitHub
+repository variable `APP_OWNER` to `Akim Shakirov (S23070455)` before the next
+deployment.
 
 Backups and replication are designed for a 15-minute RPO, but a design target
 is not measured evidence. Restore is operator-driven. Failover is manual:
@@ -294,13 +298,17 @@ now includes lint/tests, dependency and secret scanning, Terraform validation,
 IaC/image scanning, ARM64 build, immutable ECR push, migration, deployment, and
 rollout wait; it uses GitHub OIDC and has a manual rollback job.
 
-The latest completed GitHub run is [run 48680083331](https://github.com/EQZD/css4005-final-project/actions/runs/48680083331)
-for commit `595363dd7cc317d17346d4a8b7e4d30ee5f77a62`. It passed Ruff and pytest
-only. The expanded workflow and several app, Kubernetes, and documentation
-changes remain uncommitted in the working tree and were not tested by that run.
-No failed-check screenshot, immutable CI tag deployment, successful CI deploy,
-or rollback run is attached. Before relying on CI, push the current changes and
-set the repository variables documented in `docs/eks-demo.md`.
+The latest full-workflow run is [run 48686323444](https://github.com/EQZD/css4005-final-project/actions/runs/48686323444)
+for commit `3986e44c96efdc15d765fd9015d5ce61e099169a`; it failed during job
+setup because `aquasecurity/trivy-action@0.28.0` could not be resolved. Its
+build, scan, and deployment jobs were skipped. This repository contains the
+local correction to `aquasecurity/trivy-action@v0.36.0`; the correction has not
+yet been pushed or re-run in GitHub Actions. The earlier test-only run
+[48686234947](https://github.com/EQZD/css4005-final-project/actions/runs/48686234947)
+passed Ruff and pytest. No successful security-scan/deploy run, immutable CI
+tag deployment, or rollback run is attached. Before a new push, verify the
+repository variables documented in `docs/eks-demo.md`; a push to `main` starts
+the workflow's image publish and EKS deploy jobs when quality checks pass.
 
 ## 10. Security checks — findings table
 
